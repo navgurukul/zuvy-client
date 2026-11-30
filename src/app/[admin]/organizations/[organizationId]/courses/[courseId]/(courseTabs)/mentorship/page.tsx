@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams, usePathname } from 'next/navigation'
-import { CalendarDays, CheckCircle2, Clock3, Download, Mail, RefreshCw, Search, Star, Users, XCircle, AlertTriangle } from 'lucide-react'
+import { CalendarDays, CheckCircle2, Clock3, Download, Mail, RefreshCw, Search, Star, Users, XCircle, AlertTriangle, Video, VideoOff } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useBootcamps } from '@/app/[admin]/hooks/useBootcamps'
 import { useBatchList } from '@/app/[admin]/hooks/useBatchList'
 import { useCourseMentors } from '@/app/[admin]/hooks/useCourseMentors'
@@ -23,10 +24,10 @@ import { MentorshipBookingsTable } from './_components/MentorshipBookingsTable'
 import { type MentorshipBooking } from './_components/columns'
 
 const toneStyles: Record<string, string> = {
-  red: 'border-red-300 ring-2 ring-red-100',
-  amber: 'border-amber-300 ring-2 ring-amber-100',
-  green: 'border-slate-200',
-  blue: 'border-slate-200',
+  red: 'border-red-300 ring-2 ring-red-100 dark:ring-red-900/40',
+  amber: 'border-amber-300 ring-2 ring-amber-100 dark:ring-amber-900/40',
+  green: 'border-border',
+  blue: 'border-border',
 }
 
 function toBooking(session: OrganizationMentorSession): MentorshipBooking {
@@ -308,10 +309,16 @@ export default function MentorshipPage() {
       meetingLink: 'https://meet.example.com/room-11',
     },
   ]
-  const useDummy = liveSessionsFromApi.length === 0 && !liveLoading
-  const liveSessions = useDummy ? DUMMY_LIVE_SESSIONS : liveSessionsFromApi
-  const liveTotal = useDummy ? DUMMY_LIVE_SESSIONS.length : liveTotalFromApi
-  const needsAttentionCount = useDummy ? 4 : needsAttentionCountFromApi
+  // ── PREVIEW_STATE: set to 'loading' | 'empty' | 'error' | 'data' to preview each UI state.
+  //    Set back to 'data' (or remove) before pushing.
+  // eslint-disable-next-line @typescript-eslint/no-inferrable-types
+  const PREVIEW_STATE: string = 'empty'
+
+  const liveSessions   = PREVIEW_STATE === 'empty' || PREVIEW_STATE === 'loading' || PREVIEW_STATE === 'error' ? [] : (liveSessionsFromApi.length === 0 ? DUMMY_LIVE_SESSIONS : liveSessionsFromApi)
+  const liveTotal      = PREVIEW_STATE === 'empty' || PREVIEW_STATE === 'loading' || PREVIEW_STATE === 'error' ? 0  : (liveSessionsFromApi.length === 0 ? DUMMY_LIVE_SESSIONS.length : liveTotalFromApi)
+  const needsAttentionCount = PREVIEW_STATE === 'empty' || PREVIEW_STATE === 'loading' || PREVIEW_STATE === 'error' ? 0 : (liveSessionsFromApi.length === 0 ? 4 : needsAttentionCountFromApi)
+  const liveLoadingFinal = PREVIEW_STATE === 'loading' ? true  : PREVIEW_STATE === 'empty' || PREVIEW_STATE === 'error' ? false : liveLoading
+  const liveStaleFinal   = PREVIEW_STATE === 'error'   ? true  : PREVIEW_STATE === 'loading' || PREVIEW_STATE === 'empty' ? false : liveStale
   // ── END DUMMY DATA ──
   const [liveRefreshedAt, setLiveRefreshedAt] = useState('')
   const handleRefreshLive = async () => {
@@ -380,43 +387,86 @@ export default function MentorshipPage() {
         <CardContent className="p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-red-500" />
+              {!liveLoadingFinal && liveSessions.length === 0
+                ? <VideoOff className="h-3.5 w-3.5 text-muted-foreground" />
+                : <span className="h-2.5 w-2.5 rounded-full bg-red-500" />
+              }
               <h2 className="font-semibold text-base">Live now</h2>
-              <span className="text-xs text-muted-foreground">
-                {liveLoading
-                  ? 'Loading…'
-                  : `${liveTotal} session${liveTotal !== 1 ? 's' : ''} · ${needsAttentionCount} need attention${liveRefreshedAt ? ` · ${liveRefreshedAt}` : ''}`}
-              </span>
+              {!liveLoadingFinal && liveSessions.length === 0
+                ? <span className="text-xs text-muted-foreground">· Nothing live</span>
+                : <span className="text-xs text-muted-foreground">
+                    {liveLoadingFinal
+                      ? 'Loading…'
+                      : `${liveTotal} session${liveTotal !== 1 ? 's' : ''} · ${needsAttentionCount} need attention${liveRefreshedAt ? ` · ${liveRefreshedAt}` : ''}`}
+                  </span>
+              }
             </div>
-            <Button variant="outline" size="sm" onClick={handleRefreshLive} disabled={liveLoading}>
-              <RefreshCw className={`mr-2 h-3.5 w-3.5 ${liveLoading ? 'animate-spin' : ''}`} />Refresh
+            <Button variant="outline" size="sm" onClick={handleRefreshLive} disabled={liveLoadingFinal}>
+              <RefreshCw className={`mr-2 h-3.5 w-3.5 ${liveLoadingFinal ? 'animate-spin' : ''}`} />Refresh
             </Button>
           </div>
 
-          {liveStale && (
-            <div className="mb-3 flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+          {liveStaleFinal && (
+            <div className="mb-3 flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-400">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              Last refresh failed — showing data that may be out of date. Click Refresh to try again.
+              Could not refresh live sessions — showing data that may be out of date. Click Refresh to try again.
             </div>
           )}
 
-          {liveLoading && (
-            <p className="py-6 text-center text-sm text-muted-foreground">Loading live sessions…</p>
+          {liveLoadingFinal && (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="rounded-lg border border-border bg-card p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Skeleton className="h-3.5 w-24" />
+                    <Skeleton className="h-3 w-16" />
+                  </div>
+                  <Skeleton className="h-3 w-40" />
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center gap-1.5">
+                      <Skeleton className="h-5 w-5 rounded-full shrink-0" />
+                      <div className="space-y-1 flex-1">
+                        <Skeleton className="h-3 w-28" />
+                        <Skeleton className="h-2.5 w-20" />
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Skeleton className="h-5 w-5 rounded-full shrink-0" />
+                      <div className="space-y-1 flex-1">
+                        <Skeleton className="h-3 w-28" />
+                        <Skeleton className="h-2.5 w-20" />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex gap-1.5 pt-1">
+                    <Skeleton className="h-7 w-24 rounded-md" />
+                    <Skeleton className="h-7 w-16 rounded-md" />
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
 
-          {!liveLoading && liveSessions.length === 0 && (
-            <p className="py-6 text-center text-sm text-muted-foreground">No live sessions right now.</p>
+          {!liveLoadingFinal && liveSessions.length === 0 && (
+            <div className="rounded-lg border border-dashed border-border p-10 flex flex-col items-center gap-3 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+                <Video className="h-5 w-5 text-muted-foreground" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-foreground">No sessions are live right now</p>
+              </div>
+            </div>
           )}
 
-          {!liveLoading && liveSessions.length > 0 && (
-            <div className="max-h-[500px] overflow-y-auto pr-1">
+          {!liveLoadingFinal && liveSessions.length > 0 && (
+            <div className="max-h-[500px] overflow-y-auto pr-1 scrollbar-thin">
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {liveSessions.map((session) => {
                 const { tone, statusLabel, started, time, mentorJoined, studentJoined, initials } = getLiveCardProps(session)
                 const dotColor = tone === 'red' ? 'text-red-500' : tone === 'amber' ? 'text-amber-500' : tone === 'green' ? 'text-green-600' : 'text-sky-500'
                 const labelColor = tone === 'red' ? 'text-red-600' : tone === 'amber' ? 'text-amber-600' : tone === 'green' ? 'text-green-700' : 'text-sky-600'
                 return (
-                  <article key={session.bookingId} className={`rounded-lg border bg-white p-3 ${toneStyles[tone]}`}>
+                  <article key={session.bookingId} className={`rounded-lg border bg-card p-3 ${toneStyles[tone]}`}>
 
                     {/* Row 1 — status + elapsed */}
                     <div className="flex items-center justify-between gap-1">
@@ -424,28 +474,30 @@ export default function MentorshipPage() {
                         <span className={dotColor}>●</span>
                         {statusLabel}
                       </span>
-                      <span className="shrink-0 text-[10px] text-slate-400">{started}</span>
+                      <span className="shrink-0 text-[10px] text-muted-foreground">{started}</span>
                     </div>
 
-                    {/* Row 2 — time only */}
-                    <p className="mt-1 text-[11px] text-slate-500">{time}</p>
+                    {/* Row 2 — time + bootcamp */}
+                    <p className="mt-1 truncate text-left text-[11px] text-muted-foreground">
+                      {time}{session.bootcampName && <> · <span className="font-medium text-foreground">{session.bootcampName}</span></>}
+                    </p>
 
                     {/* Person rows */}
                     <div className="mt-2 space-y-1.5">
                       {([
-                        { person: session.mentor, role: 'Mentor', joined: mentorJoined, avatarClass: 'bg-green-100 text-green-700' },
-                        { person: session.student, role: 'Student', joined: studentJoined, avatarClass: 'bg-blue-100 text-blue-700' },
+                        { person: session.mentor, role: 'Mentor', joined: mentorJoined, avatarClass: 'bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-400' },
+                        { person: session.student, role: 'Student', joined: studentJoined, avatarClass: 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-400' },
                       ] as const).map(({ person, role, joined, avatarClass }) => (
-                        <div key={person.id} className="flex items-center gap-1.5">
-                          <Avatar className="h-5 w-5 shrink-0">
+                        <div key={person.id} className="flex items-start gap-1.5">
+                          <Avatar className="mt-0.5 h-5 w-5 shrink-0">
                             <AvatarFallback className={`text-[8px] font-bold ${avatarClass}`}>{initials(person.name)}</AvatarFallback>
                           </Avatar>
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-[11px] font-medium leading-tight text-slate-800">
-                              {person.name}
-                              <span className="ml-1 font-normal text-slate-400">· {role}</span>
-                            </p>
-                            <p className={`text-[10px] leading-tight ${joined ? 'text-slate-400' : role === 'Mentor' ? 'font-medium text-red-500' : 'font-medium text-amber-500'}`}>
+                          <div className="min-w-0 text-left">
+                            <div className="flex flex-wrap items-baseline gap-x-1">
+                              <span className="truncate text-xs font-semibold text-foreground">{person.name}</span>
+                              <span className="shrink-0 text-[10px] text-muted-foreground">· {role}</span>
+                            </div>
+                            <p className={`text-left text-[10px] leading-tight ${joined ? 'text-muted-foreground' : role === 'Mentor' ? 'font-medium text-red-500' : 'font-medium text-amber-500'}`}>
                               {joined
                                 ? `Joined ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(person.joinedAt ?? ''))}`
                                 : 'Not joined yet'}
@@ -455,33 +507,39 @@ export default function MentorshipPage() {
                       ))}
                     </div>
 
-                    {/* Actions — all in one row */}
-                    <div className="mt-2.5 flex flex-wrap items-center gap-1">
+                    {/* Primary actions */}
+                    <div className="mt-2.5 flex items-center gap-1.5">
                       <Button
                         size="sm"
                         disabled={!session.meetingLink}
-                        className="h-6 bg-[#28622f] px-2.5 text-[11px] font-medium hover:bg-[#204f26]"
+                        className="h-7 bg-[#28622f] px-3 text-xs font-medium hover:bg-[#204f26]"
                         onClick={() => session.meetingLink && window.open(session.meetingLink, '_blank')}
                       >
                         Join session
                       </Button>
-                      <Button size="sm" variant="outline" className="h-6 bg-white px-2 text-[11px]">Details</Button>
-                      {!mentorJoined && (
-                        <Button size="sm" variant="outline" className="h-6 bg-white px-2 text-[11px]" onClick={() => copyLink(session.mentor.email)}>
-                          <Mail className="mr-1 h-3 w-3" />Mentor email
-                        </Button>
-                      )}
-                      {!studentJoined && (
-                        <Button size="sm" variant="outline" className="h-6 bg-white px-2 text-[11px]" onClick={() => copyLink(session.student.email)}>
-                          <Mail className="mr-1 h-3 w-3" />Student email
-                        </Button>
-                      )}
-                      {tone !== 'green' && (
-                        <Button size="sm" variant="outline" className="h-6 border-red-200 bg-white px-2 text-[11px] text-red-600 hover:bg-red-50 hover:text-red-700">
-                          Cancel
-                        </Button>
-                      )}
+                      <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs">Details</Button>
                     </div>
+
+                    {/* Secondary actions — only when needed */}
+                    {(!mentorJoined || !studentJoined || tone !== 'green') && (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {!mentorJoined && (
+                          <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={() => copyLink(session.mentor.email)}>
+                            <Mail className="mr-1 h-3 w-3" />Mentor email
+                          </Button>
+                        )}
+                        {!studentJoined && (
+                          <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={() => copyLink(session.student.email)}>
+                            <Mail className="mr-1 h-3 w-3" />Student email
+                          </Button>
+                        )}
+                        {tone !== 'green' && (
+                          <Button size="sm" variant="outline" className="h-7 border-red-200 px-2.5 text-xs text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">
+                            Cancel
+                          </Button>
+                        )}
+                      </div>
+                    )}
 
                   </article>
                 )
