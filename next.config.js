@@ -42,6 +42,28 @@ const nextConfig = {
             { hostname: 'lh4.googleusercontent.com' },
         ],
     },
+    webpack: (config, { isServer }) => {
+        if (!isServer) {
+            // Read aloud (speech-to-speech → Piper TTS) needs onnxruntime-web. Bundling it
+            // breaks the Next 14 build (ORT's import.meta workers), so the client uses the
+            // global `ort` loaded at runtime from the CDN (see reading-display/loadOrt.ts).
+            const existing = config.externals
+                ? Array.isArray(config.externals)
+                    ? config.externals
+                    : [config.externals]
+                : []
+            config.externals = [
+                ...existing,
+                {
+                    'onnxruntime-web': 'ort',
+                    'onnxruntime-web/wasm': 'ort',
+                    'onnxruntime-web/webgpu': 'ort',
+                },
+            ]
+            config.resolve.fallback = { ...config.resolve.fallback, fs: false, path: false }
+        }
+        return config
+    },
 }
 
 module.exports = nextConfig
