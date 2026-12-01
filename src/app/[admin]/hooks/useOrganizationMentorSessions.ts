@@ -49,6 +49,8 @@ export interface MentorSessionFilters {
   lifecycleState?: string
   /** Slot start lower bound, ISO 8601 */
   from?: string
+  /** Slot start upper bound, ISO 8601 */
+  to?: string
   /** Student or mentor name/email */
   search?: string
 }
@@ -62,6 +64,7 @@ export const buildMentorSessionParams = (orgId: string | number, filters: Mentor
   ...(filters.hasRecording ? { hasRecording: true } : {}),
   ...(filters.lifecycleState ? { lifecycleState: filters.lifecycleState } : {}),
   ...(filters.from ? { from: filters.from } : {}),
+  ...(filters.to ? { to: filters.to } : {}),
   ...(filters.search?.trim() ? { search: filters.search.trim() } : {}),
 })
 
@@ -89,7 +92,7 @@ export function useOrganizationMentorSessions(
   const [loading, setLoading] = useState(Boolean(orgId))
   const [error, setError] = useState<string | null>(null)
 
-  const { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, search } = filters
+  const { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, to, search } = filters
 
   const fetchSessions = useCallback(async () => {
     if (!orgId) {
@@ -104,7 +107,7 @@ export function useOrganizationMentorSessions(
     try {
       const response = await api.get<MentorSessionsResponse>('/course-admin/mentor-sessions', {
         params: {
-          ...buildMentorSessionParams(orgId, { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, search }),
+          ...buildMentorSessionParams(orgId, { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, to, search }),
           limit,
           offset,
         },
@@ -120,7 +123,7 @@ export function useOrganizationMentorSessions(
     } finally {
       setLoading(false)
     }
-  }, [orgId, limit, offset, bootcampId, batchId, hasRecording, mentorId, lifecycleState, from, search])
+  }, [orgId, limit, offset, bootcampId, batchId, hasRecording, mentorId, lifecycleState, from, to, search])
 
   useEffect(() => { void fetchSessions() }, [fetchSessions])
 

@@ -206,16 +206,18 @@ export default function MentorshipPage() {
     : undefined
   const { sessions: apiSessions, total: sessionsTotal, loading: sessionsLoading, error: sessionsError, refetchSessions } = useOrganizationMentorSessions(
     organizationId,
-    PAGE_SIZE,
+    pageLimit,
     offset,
-    isAdminRoute ? courseId : undefined,
-    isAdminRoute ? selectedBatchId || undefined : undefined,
-    isAdminRoute && recordingsOnly ? true : undefined,
-    isAdminRoute ? selectedMentorId || undefined : undefined,
-    lifecycleStateFilter,
-    bookingsSearch,
-    dateRange.from,
-    dateRange.to,
+    {
+      bootcampId: isAdminRoute ? courseId : undefined,
+      batchId: isAdminRoute ? selectedBatchId || undefined : undefined,
+      hasRecording: isAdminRoute ? recordingsOnly : undefined,
+      mentorId: isAdminRoute ? selectedMentorId || undefined : undefined,
+      lifecycleState: lifecycleStateFilter,
+      search: bookingsSearch,
+      from: dateRange.from,
+      to: dateRange.to,
+    },
   )
   const { cancelSession, isCancelling, error: cancelError } = useAdminCancelMentorSession()
   const [sessionToCancel, setSessionToCancel] = useState<CancelSessionDetails | null>(null)
@@ -234,7 +236,7 @@ export default function MentorshipPage() {
     resetBookingsPage()
   }, [courseId])
   const bookings = useMemo(() => apiSessions.map(toBooking), [apiSessions])
-  const hasNextPage = sessionsTotal !== null ? offset + PAGE_SIZE < sessionsTotal : apiSessions.length === PAGE_SIZE
+  const hasNextPage = sessionsTotal !== null ? offset + pageLimit < sessionsTotal : apiSessions.length === pageLimit
 
   // Live Now — real API (orgId required, bootcampId scopes to this course)
   const { sessions: liveSessions, total: liveTotal, needsAttentionCount, loading: liveLoadingFinal, stale: liveStaleFinal, refetch: refetchLive } = useCourseLiveMentorSessions(organizationId, courseId)
