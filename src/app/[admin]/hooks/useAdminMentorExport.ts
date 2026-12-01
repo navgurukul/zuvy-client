@@ -80,8 +80,8 @@ export function useAdminMentorExport() {
    * Fetches all matching sessions from the API and triggers a browser CSV download.
    * Uses the filename and column order returned by the server.
    */
-  const downloadCsv = useCallback(async (params: UseAdminMentorExportParams) => {
-    if (!params.orgId) return
+  const downloadCsv = useCallback(async (params: UseAdminMentorExportParams): Promise<boolean> => {
+    if (!params.orgId) return false
 
     setExporting(true)
     setError(null)
@@ -116,9 +116,11 @@ export function useAdminMentorExport() {
       link.download   = fileName   // server provides the exact filename
       link.click()
       URL.revokeObjectURL(url)
+      return true
     } catch (err: any) {
       const msg = err?.response?.data?.message
       setError(Array.isArray(msg) ? msg.join(', ') : (msg || 'Failed to export sessions.'))
+      return false
     } finally {
       setExporting(false)
     }

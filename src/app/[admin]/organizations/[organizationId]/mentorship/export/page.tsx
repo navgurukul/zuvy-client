@@ -1,13 +1,15 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import Link from 'next/link'
 import { useParams, usePathname, useSearchParams } from 'next/navigation'
 import { ChevronLeft, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useOrganizationMentorSessions } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
+import { useAdminMentorExport } from '@/app/[admin]/hooks/useAdminMentorExport'
 import { DownloadCsvDialog } from '@/app/[admin]/_components/DownloadCsvDialog'
+import { getMentorSessionAttendanceLabel } from '@/utils/mentorSessionAttendance'
 
 function fmtDate(iso: string) {
   if (!iso) return ''
@@ -16,6 +18,14 @@ function fmtDate(iso: string) {
     month: 'short',
     year: 'numeric',
   }).format(new Date(iso))
+}
+
+/** YYYY-MM-DD in local time (toISOString() would give the UTC day, a day early for late-night IST times) */
+function fmtIsoDay(iso: string) {
+  const date = iso ? new Date(iso) : null
+  if (!date || Number.isNaN(date.getTime())) return ''
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 function fmtTime(iso: string) {
@@ -60,69 +70,31 @@ const TABLE_HEADERS = [
   'Join status',
 ]
 
-/** Inline CSV download — builds from the loaded sessions */
-function downloadOrgCsv(
-  sessions: ReturnType<typeof useOrganizationMentorSessions>['sessions'],
-  organizationId: string,
-) {
-  const escape = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
-  const rows = sessions.map((s) => [
-    s.bookingId,
-    s.courseName,
-    s.batchName,
-    s.mentor?.name,
-    s.mentor?.email,
-    s.student?.name,
-    s.student?.email,
-    s.creditsUsed,
-    s.creditsLeft,
-    s.slotStart ? new Date(s.slotStart).toISOString().slice(0, 10) : '',
-    fmtTime(s.slotStart),
-    fmtTime(s.slotEnd),
-    getStatus(s.lifecycleState, s.status),
-    (s.attendanceStatus ?? '').replaceAll('_', ' ').toLowerCase(),
-  ])
-  const csv = [TABLE_HEADERS, ...rows]
-    .map((row) => row.map(escape).join(','))
-    .join('\r\n')
-  const url = URL.createObjectURL(
-    new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }),
-  )
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `mentorship-${organizationId}.csv`
-  a.click()
-  URL.revokeObjectURL(url)
-}
-
 export default function OrgMentorshipExportPage() {
   const { organizationId } = useParams<{ organizationId: string }>()
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [downloading, setDownloading] = useState(false)
 
   const dateFrom = searchParams.get('from') ?? ''
   const dateTo = searchParams.get('to') ?? ''
+  // ?bootcampId= scopes to one course (?course= is its name, for the label only)
+  const bootcampId = Number(searchParams.get('bootcampId')) || undefined
   const selectedCourse = searchParams.get('course') ?? 'All courses'
 
   const mentorshipHref = pathname.replace(/\/export$/, '')
 
-  const { sessions: allSessions, total, loading } = useOrganizationMentorSessions(
+  // Preview: the first 5 matching rows, filtered on the server (it caps limit at 100).
+  // `total` is the number of rows the export will have.
+  const { sessions: previewSessions, total, loading } = useOrganizationMentorSessions(
     organizationId,
-    1000,
+    5,
     0,
+    { bootcampId, from: dateFrom || undefined, to: dateTo || undefined },
   )
 
-  const filteredSessions = useMemo(
-    () =>
-      selectedCourse === 'All courses'
-        ? allSessions
-        : allSessions.filter((s) => s.courseName === selectedCourse),
-    [allSessions, selectedCourse],
-  )
-
-  const previewSessions = filteredSessions.slice(0, 5)
+  // The download is the server's own export (all rows, server-ordered columns)
+  const { downloadCsv, exporting: downloading, error } = useAdminMentorExport()
 
   const dateRangeLabel =
     dateFrom && dateTo ? `${fmtDate(dateFrom)} – ${fmtDate(dateTo)}` : undefined
@@ -134,13 +106,15 @@ export default function OrgMentorshipExportPage() {
   const filename = `mentorship-${organizationId}${dateFrom ? `_${dateFrom.slice(0, 10)}` : ''}${dateTo ? `_${dateTo.slice(0, 10)}` : ''}`
 
   const handleDownload = async () => {
-    setDownloading(true)
-    try {
-      downloadOrgCsv(filteredSessions, organizationId)
-      setDialogOpen(false)
-    } finally {
-      setDownloading(false)
-    }
+    const saved = await downloadCsv({
+      orgId: organizationId,
+      bootcampId,
+      // The export endpoint takes YYYY-MM-DD days
+      from: fmtIsoDay(dateFrom) || undefined,
+      to: fmtIsoDay(dateTo) || undefined,
+    })
+    // Close only when the file was saved; on failure the dialog shows the error
+    if (saved) setDialogOpen(false)
   }
 
   return (
@@ -249,9 +223,7 @@ export default function OrgMentorshipExportPage() {
                         <td className="px-3 py-2.5">{session.creditsUsed ?? '—'}</td>
                         <td className="px-3 py-2.5">{session.creditsLeft ?? '—'}</td>
                         <td className="whitespace-nowrap px-3 py-2.5">
-                          {session.slotStart
-                            ? new Date(session.slotStart).toISOString().slice(0, 10)
-                            : '—'}
+                          {fmtIsoDay(session.slotStart) || '—'}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5">
                           {fmtTime(session.slotStart)}
@@ -267,9 +239,7 @@ export default function OrgMentorshipExportPage() {
                           </span>
                         </td>
                         <td className="max-w-[120px] truncate px-3 py-2.5 text-muted-foreground">
-                          {(session.attendanceStatus ?? '')
-                            .replaceAll('_', ' ')
-                            .toLowerCase() || '—'}
+                          {getMentorSessionAttendanceLabel(session)}
                         </td>
                       </tr>
                     )
@@ -298,12 +268,13 @@ export default function OrgMentorshipExportPage() {
       <DownloadCsvDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
-        sessionCount={filteredSessions.length}
+        sessionCount={total ?? undefined}
         loading={loading}
         dateRangeLabel={dateRangeLabel ?? 'All time'}
         filterChips={filterChips}
         filename={filename}
         downloading={downloading}
+        error={error}
         onDownload={handleDownload}
       />
       </div>

@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { api } from '@/utils/axios.config'
 
-export type AdminSessionCancellationAskedBy = 'student' | 'mentor' | 'admin'
+/** Matches the server's AdminCancelSessionDto.askedBy */
+export type AdminSessionCancellationAskedBy = 'student' | 'mentor' | 'ops'
 
 type CancelMentorSessionPayload = {
   askedBy: AdminSessionCancellationAskedBy

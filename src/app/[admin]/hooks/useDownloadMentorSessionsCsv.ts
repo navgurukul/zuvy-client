@@ -2,22 +2,12 @@
 
 import { useCallback, useState } from 'react'
 import { api } from '@/utils/axios.config'
-import type { OrganizationMentorSession } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
-
-type MentorSessionFilters = {
-  bootcampId?: string | number
-  batchId?: string | number
-  mentorId?: string | number
-  hasRecording?: boolean
-  lifecycleState?: string
-  from?: string
-  search?: string
-}
-
-const buildMentorSessionParams = (orgId: string | number, filters: MentorSessionFilters) => ({
-  organizationId: orgId,
-  ...filters,
-})
+import { getMentorSessionAttendanceLabel } from '@/utils/mentorSessionAttendance'
+import {
+  buildMentorSessionParams,
+  type MentorSessionFilters,
+  type OrganizationMentorSession,
+} from '@/app/[admin]/hooks/useOrganizationMentorSessions'
 
 type ExportResponse = {
   data?: OrganizationMentorSession[]
@@ -52,25 +42,8 @@ const getStatus = (session: OrganizationMentorSession) => {
   return 'Upcoming'
 }
 
-const getJoinStatus = (session: OrganizationMentorSession) => {
-  const attendance = (session.attendanceStatus || '').toUpperCase()
-  const student = (session.studentAttendance?.status || '').toUpperCase()
-  const mentor = (session.mentorAttendance?.status || '').toUpperCase()
-  const lateBy = Math.max(session.studentAttendance?.lateByMinutes || 0, session.mentorAttendance?.lateByMinutes || 0)
-
-  if (attendance === 'NOT_APPLICABLE') return '—'
-  if (attendance.includes('NO_SHOW') || student.includes('NO_SHOW') || mentor.includes('NO_SHOW')) {
-    return attendance.includes('MENTOR') || mentor.includes('NO_SHOW') ? 'Mentor no-show' : 'Student no-show'
-  }
-  if (attendance.includes('NOT_JOINED') || mentor.includes('NOT_JOINED') || student.includes('NOT_JOINED')) {
-    return attendance.includes('MENTOR') || mentor.includes('NOT_JOINED') ? 'Mentor not joined' : 'Student not joined'
-  }
-  if (lateBy > 0) return `Joined late (${lateBy} min)`
-  if (attendance.includes('BOTH') || (session.mentorAttendance?.joinedAt && session.studentAttendance?.joinedAt)) return 'Both joined'
-  if (attendance.includes('IN_PROGRESS')) return 'In progress'
-  if (attendance === 'PENDING') return 'Scheduled'
-  return attendance.replaceAll('_', ' ').toLowerCase() || 'Scheduled'
-}
+// Same labels as the bookings table
+const getJoinStatus = (session: OrganizationMentorSession) => getMentorSessionAttendanceLabel(session)
 
 const createCsv = (sessions: OrganizationMentorSession[]) => {
   const headers = ['Booking ID', 'Course', 'Batch', 'Mentor name', 'Mentor email', 'Student name', 'Student email', 'Credits used', 'Credits left', 'Session date', 'Start', 'End', 'Status', 'Join status', 'Mentor joined at', 'Student joined at', 'Mentor rating', 'Student rating', 'Recording URL']
@@ -116,19 +89,20 @@ export function useDownloadMentorSessionsCsv(
 ) {
   const [downloading, setDownloading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, search } = filters
+  const { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, to, search } = filters
 
-  const downloadCsv = useCallback(async () => {
+  /** Resolves true when the file was saved, so callers can close their dialog only on success */
+  const downloadCsv = useCallback(async (): Promise<boolean> => {
     if (!orgId || !bootcampId) {
       setError('Organization and course are required to export bookings.')
-      return
+      return false
     }
 
     setDownloading(true)
     setError(null)
     try {
       const response = await api.get<Blob>('/course-admin/mentor-sessions/export', {
-        params: buildMentorSessionParams(orgId, { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, search }),
+        params: buildMentorSessionParams(orgId, { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, to, search }),
         responseType: 'blob',
       })
       let file = response.data
@@ -144,14 +118,16 @@ export function useDownloadMentorSessionsCsv(
       const filename = disposition.match(/filename\*?=(?:UTF-8''|\")?([^;\"]+)/i)?.[1]
         || `mentorship-bookings-${bootcampId}.csv`
       saveFile(file, decodeURIComponent(filename.replace(/\"/g, '').trim()))
+      return true
     } catch (requestError) {
       const message = (requestError as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message
         || (requestError as { message?: string })?.message
       setError(message || 'Unable to download the bookings CSV.')
+      return false
     } finally {
       setDownloading(false)
     }
-  }, [orgId, bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, search])
+  }, [orgId, bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, to, search])
 
   return { downloadCsv, downloading, error }
 }

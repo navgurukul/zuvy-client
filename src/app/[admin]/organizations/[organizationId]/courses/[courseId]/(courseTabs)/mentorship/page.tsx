@@ -11,9 +11,9 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useBootcamps } from '@/app/[admin]/hooks/useBootcamps'
 import { useBatchList } from '@/app/[admin]/hooks/useBatchList'
 import { useCourseMentors } from '@/app/[admin]/hooks/useCourseMentors'
-import { useOrganizationMentorSessions } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
+import { LIFECYCLE_STATE_BY_STATUS, useOrganizationMentorSessions } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
 import { useOrganizationMentorSessionMetrics } from '@/app/[admin]/hooks/useOrganizationMentorSessionMetrics'
-import { useAdminCancelMentorSession } from '@/app/[admin]/hooks/useAdminCancelMentorSession'
+import { useAdminCancelMentorSession, type AdminSessionCancellationAskedBy } from '@/app/[admin]/hooks/useAdminCancelMentorSession'
 import type { OrganizationMentorSession } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
 import { useCourseLiveMentorSessions } from '@/app/[admin]/hooks/useCourseLiveMentorSessions'
 import type { CourseLiveMentorSession } from '@/app/[admin]/hooks/useCourseLiveMentorSessions'
@@ -21,7 +21,10 @@ import { CancelMentorSessionDialog, type CancelSessionDetails } from './_compone
 import { MentorshipBookingsTable } from './_components/MentorshipBookingsTable'
 import { type MentorshipBooking } from './_components/columns'
 import { MentorSessionDetailsPanel } from './_components/MentorSessionDetailsPanel'
+import { useMentorSessionDetails } from '@/app/[admin]/hooks/useMentorSessionDetails'
+import { toast } from '@/components/ui/use-toast'
 import { POSITION } from '@/utils/constant'
+import { getMentorSessionAttendanceLabel } from '@/utils/mentorSessionAttendance'
 import { getCourseData, getUser } from '@/store/store'
 
 const toneStyles: Record<string, string> = {
@@ -70,18 +73,7 @@ function toBooking(session: OrganizationMentorSession): MentorshipBooking {
   const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
   const state = `${session.lifecycleState} ${session.status}`.toUpperCase()
   const status: MentorshipBooking['status'] = state.includes('COMPLET') ? 'Completed' : state.includes('MISSED') || state.includes('NO_SHOW') ? 'Missed' : state.includes('CANCEL') ? 'Cancelled' : state.includes('PROGRESS') || state.includes('LIVE') ? 'In progress' : 'Upcoming'
-  const attendanceState = (session.attendanceStatus || '').toUpperCase()
-  const studentAttendance = (session.studentAttendance?.status || '').toUpperCase()
-  const mentorAttendance = (session.mentorAttendance?.status || '').toUpperCase()
-  const lateByMinutes = Math.max(session.studentAttendance?.lateByMinutes || 0, session.mentorAttendance?.lateByMinutes || 0)
-  const attendance = attendanceState === 'NOT_APPLICABLE' ? '—'
-    : attendanceState.includes('NO_SHOW') || studentAttendance.includes('NO_SHOW') || mentorAttendance.includes('NO_SHOW') ? (attendanceState.includes('MENTOR') || mentorAttendance.includes('NO_SHOW') ? 'Mentor no-show' : 'Student no-show')
-      : attendanceState.includes('NOT_JOINED') || mentorAttendance.includes('NOT_JOINED') || studentAttendance.includes('NOT_JOINED') ? (attendanceState.includes('MENTOR') || mentorAttendance.includes('NOT_JOINED') ? 'Mentor not joined' : 'Student not joined')
-        : lateByMinutes > 0 ? `Joined late (${lateByMinutes} min)`
-          : attendanceState.includes('BOTH') || (session.mentorAttendance?.joinedAt && session.studentAttendance?.joinedAt) || (['JOINED', 'PRESENT', 'ATTENDED'].includes(studentAttendance) && ['JOINED', 'PRESENT', 'ATTENDED'].includes(mentorAttendance)) ? 'Both joined'
-            : attendanceState.includes('IN_PROGRESS') ? 'In progress'
-              : attendanceState === 'PENDING' ? 'Scheduled'
-                : attendanceState.replaceAll('_', ' ').toLowerCase() || 'Scheduled'
+  const attendance = getMentorSessionAttendanceLabel(session)
   return {
     id: session.bookingId,
     mentorId: String(session.mentor?.id ?? ''),
@@ -133,47 +125,28 @@ function getLiveCardProps(session: CourseLiveMentorSession) {
   return { tone, statusLabel, started, time, mentorJoined, studentJoined, initials }
 }
 
+/** "Joined 9:05 AM", or just "Joined" when the API has no valid joinedAt (formatting an Invalid Date throws) */
+function formatJoinedLabel(joinedAt?: string | null) {
+  const date = joinedAt ? new Date(joinedAt) : null
+  if (!date || Number.isNaN(date.getTime())) return 'Joined'
+  return `Joined ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(date)}`
+}
+
+/**
+ * Date range presets: a slot-start lower bound only, so upcoming sessions in the
+ * course stay visible ("Last 30 days" = booked for any time from 30 days ago on).
+ */
+const DATE_RANGE_DAYS: Record<string, number | undefined> = {
+  last7: 7,
+  last30: 30,
+  allTime: undefined,
+}
+
 function getDateRange(preset: string) {
-  const today = new Date()
-  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate())
-  const endOfDay = (date: Date) => {
-    date.setHours(23, 59, 59, 999)
-    return date
-  }
-
-  if (preset === 'allTime') return { from: '', to: '' }
-
-  switch (preset) {
-    case 'last7':
-      start.setDate(start.getDate() - 6)
-      return { from: start.toISOString(), to: endOfDay(new Date()).toISOString() }
-    case 'last90':
-      start.setDate(start.getDate() - 89)
-      return { from: start.toISOString(), to: endOfDay(new Date()).toISOString() }
-    case 'thisMonth':
-      return {
-        from: new Date(today.getFullYear(), today.getMonth(), 1).toISOString(),
-        to: endOfDay(new Date(today.getFullYear(), today.getMonth() + 1, 0)).toISOString(),
-      }
-    case 'lastMonth':
-      return {
-        from: new Date(today.getFullYear(), today.getMonth() - 1, 1).toISOString(),
-        to: endOfDay(new Date(today.getFullYear(), today.getMonth(), 0)).toISOString(),
-      }
-    case 'next7': {
-      const end = new Date(start)
-      end.setDate(end.getDate() + 6)
-      return { from: start.toISOString(), to: endOfDay(end).toISOString() }
-    }
-    case 'next30': {
-      const end = new Date(start)
-      end.setDate(end.getDate() + 29)
-      return { from: start.toISOString(), to: endOfDay(end).toISOString() }
-    }
-    case 'last30':
-    default:
-      start.setDate(start.getDate() - 29)
-      return { from: start.toISOString(), to: endOfDay(new Date()).toISOString() }
+  const days = preset in DATE_RANGE_DAYS ? DATE_RANGE_DAYS[preset] : DATE_RANGE_DAYS.last30
+  return {
+    from: days ? new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString() : '',
+    to: '',
   }
 }
 
@@ -188,9 +161,10 @@ export default function MentorshipPage() {
   const isOpsRoute = currentRole === 'ops' || user?.rolesList?.[0]?.toLowerCase() === 'ops'
   const { courses, loading: coursesLoading } = useBootcamps({ limit: 1000, searchTerm: '', offset: 0 })
   const course = courses.find((item) => String(item.id) === String(courseId))
-  const { batchData } = useBatchList(courseId, { enabled: isAdminRoute })
-  const { mentors } = useCourseMentors(organizationId, courseId, isAdminRoute)
-  const { metrics, loading: metricsLoading, error: metricsError, refetchMetrics } = useOrganizationMentorSessionMetrics(organizationId, courseId, isAdminRoute || isOpsRoute)
+  // Every role filters on the server, scoped to this course (bootcampId): the
+  // course-admin endpoints allow non-admin roles as long as a course is given.
+  const { batchData } = useBatchList(courseId)
+  const { mentors } = useCourseMentors(organizationId, courseId)
   const { Permissions } = getCourseData()
   const [offset, setOffset] = useState(0)
   const pageLimit = Number(searchParams.get('limit') || POSITION) || Number(POSITION)
@@ -201,28 +175,69 @@ export default function MentorshipPage() {
   const [dateFilter, setDateFilter] = useState('last30')
   const [bookingsSearch, setBookingsSearch] = useState(() => searchParams.get('search') ?? '')
   const dateRange = useMemo(() => getDateRange(dateFilter), [dateFilter])
-  const lifecycleStateFilter = isAdminRoute
-    ? ({ Upcoming: 'SCHEDULED', Completed: 'COMPLETED', Missed: 'NO_SHOW', Cancelled: 'CANCELLED' } as Record<string, string>)[statusFilter]
-    : undefined
+  // Counts follow the selected date range, like the table
+  const { metrics, loading: metricsLoading, error: metricsError, refetchMetrics } = useOrganizationMentorSessionMetrics(organizationId, courseId, true, dateRange.from || undefined)
   const { sessions: apiSessions, total: sessionsTotal, loading: sessionsLoading, error: sessionsError, refetchSessions } = useOrganizationMentorSessions(
     organizationId,
     pageLimit,
     offset,
     {
-      bootcampId: isAdminRoute ? courseId : undefined,
-      batchId: isAdminRoute ? selectedBatchId || undefined : undefined,
-      hasRecording: isAdminRoute ? recordingsOnly : undefined,
-      mentorId: isAdminRoute ? selectedMentorId || undefined : undefined,
-      lifecycleState: lifecycleStateFilter,
-      search: bookingsSearch,
-      from: dateRange.from,
-      to: dateRange.to,
+      bootcampId: courseId,
+      batchId: selectedBatchId || undefined,
+      hasRecording: recordingsOnly || undefined,
+      mentorId: selectedMentorId || undefined,
+      lifecycleState: LIFECYCLE_STATE_BY_STATUS[statusFilter],
+      search: bookingsSearch || undefined,
+      from: dateRange.from || undefined,
     },
   )
   const { cancelSession, isCancelling, error: cancelError } = useAdminCancelMentorSession()
   const [sessionToCancel, setSessionToCancel] = useState<CancelSessionDetails | null>(null)
   const [cancelDialogVariant, setCancelDialogVariant] = useState<'default' | 'session-panel'>('default')
   const [sessionToView, setSessionToView] = useState<MentorshipBooking | null>(null)
+  // Full details (incl. the server's timeline) for the session in the panel
+  const { details: sessionDetails, loadingBookingId: detailsLoadingId, fetchDetails, clearDetails } = useMentorSessionDetails()
+  const panelTimeline = sessionDetails && sessionToView && sessionDetails.bookingId === sessionToView.id
+    ? sessionDetails.timeline
+    : null
+
+  /** Bookings table: the row has everything, so open now; the full timeline fills in when it loads */
+  const openBookingDetails = useCallback((booking: MentorshipBooking) => {
+    setSessionToView(booking)
+    void fetchDetails(booking.id)
+  }, [fetchDetails])
+
+  /** Live now card: a live session has no credits/recording/feedback, so load the full session first */
+  const openLiveSessionDetails = useCallback(async (bookingId: number) => {
+    const details = await fetchDetails(bookingId)
+    if (details) {
+      setSessionToView(toBooking(details))
+    } else {
+      toast.error({ title: "Couldn't open session details", description: 'Please try again in a moment.' })
+    }
+  }, [fetchDetails])
+
+  // ?session=<bookingId> (the org page's Live now "Details" link) opens that session's panel
+  const sessionParam = searchParams.get('session')
+  const openedSessionParamRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!sessionParam || openedSessionParamRef.current === sessionParam) return
+    openedSessionParamRef.current = sessionParam
+    const bookingId = Number(sessionParam)
+    if (bookingId) void openLiveSessionDetails(bookingId)
+  }, [sessionParam, openLiveSessionDetails])
+
+  const closeSessionDetails = useCallback(() => {
+    setSessionToView(null)
+    clearDetails()
+    // Drop ?session= so a refresh or Back doesn't reopen the panel
+    if (searchParams.get('session')) {
+      const params = new URLSearchParams(searchParams.toString())
+      params.delete('session')
+      openedSessionParamRef.current = null
+      router.replace(params.size ? `${pathname}?${params.toString()}` : pathname, { scroll: false })
+    }
+  }, [clearDetails, pathname, router, searchParams])
   const resetBookingsPage = () => {
     setOffset(0)
     if (searchParams.get('page') === '1') return
@@ -259,8 +274,9 @@ export default function MentorshipPage() {
     if (statusFilter !== 'All') params.set('status', statusFilter)
     if (selectedBatchId) params.set('batchId', selectedBatchId)
     if (selectedMentorId) params.set('mentorId', selectedMentorId)
+    if (recordingsOnly) params.set('hasRecording', 'true')
+    if (bookingsSearch) params.set('search', bookingsSearch)
     if (dateRange.from) params.set('from', dateRange.from)
-    if (dateRange.to) params.set('to', dateRange.to)
     router.push(`${pathname}/export?${params.toString()}`)
   }
 
@@ -273,16 +289,18 @@ export default function MentorshipPage() {
     } catch { /* Clipboard may be unavailable in preview. */ }
   }
 
-  const confirmCancellation = useCallback(async (bookingId: number, askedBy: 'student' | 'mentor' | 'admin', cancellationCategory: string, reason: string) => {
+  const confirmCancellation = useCallback(async (bookingId: number, askedBy: AdminSessionCancellationAskedBy, cancellationCategory: string, reason: string) => {
     const succeeded = await cancelSession(courseId, bookingId, { askedBy, cancellationCategory, reason })
     if (succeeded) {
       setSessionToCancel(null)
       setCancelDialogVariant('default')
-      await Promise.all([refetchSessions(), refetchLive()])
+      // Counts change too (a cancelled session moves to the Cancelled tab)
+      await Promise.all([refetchSessions(), refetchLive(), refetchMetrics()])
     }
-  }, [cancelSession, refetchSessions, refetchLive])
+  }, [cancelSession, courseId, refetchSessions, refetchLive, refetchMetrics])
 
-  if ((isAdminRoute || isOpsRoute) && (metricsLoading || (!metrics && !metricsError))) return <MentorshipPageSkeleton />
+  // Full-page skeleton only on the first load; later refetches (date range, cancel) keep the page up
+  if ((isAdminRoute || isOpsRoute) && !metrics && (metricsLoading || !metricsError)) return <MentorshipPageSkeleton />
 
   if (isOpsRoute && metrics && metrics.viewMentorship !== true) {
     const settingsHref = `/${pathname.split('/')[1]}/organizations/${organizationId}/courses/${courseId}/settings`
@@ -467,9 +485,7 @@ export default function MentorshipPage() {
                               <span className="shrink-0 text-[10px] text-muted-foreground">· {role}</span>
                             </div>
                             <p className={`text-left text-[10px] leading-tight ${joined ? 'text-muted-foreground' : role === 'Mentor' ? 'font-medium text-red-500' : 'font-medium text-amber-500'}`}>
-                              {joined
-                                ? `Joined ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(person.joinedAt ?? ''))}`
-                                : 'Not joined yet'}
+                              {joined ? formatJoinedLabel(person.joinedAt) : 'Not joined yet'}
                             </p>
                           </div>
                         </div>
@@ -489,7 +505,15 @@ export default function MentorshipPage() {
                       >
                         Join session
                       </Button>
-                      <Button size="sm" variant="outline" className="h-6 bg-white px-2 text-[11px]">Details</Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-6 bg-white px-2 text-[11px]"
+                        disabled={detailsLoadingId === session.bookingId}
+                        onClick={() => void openLiveSessionDetails(session.bookingId)}
+                      >
+                        {detailsLoadingId === session.bookingId ? 'Opening…' : 'Details'}
+                      </Button>
                       {!mentorJoined && (
                         <Button size="sm" variant="outline" className="h-6 w-[136px] shrink-0 justify-center bg-white px-2 text-[11px]" onClick={() => copyEmail(session.mentor.email, `${session.bookingId}:mentor`)}>
                           <Mail className="mr-1 h-3 w-3" />{copiedEmailKey === `${session.bookingId}:mentor` ? 'Copied!' : 'Copy Mentor email'}
@@ -544,8 +568,6 @@ export default function MentorshipPage() {
         dateFilter={dateFilter}
         onDateFilterChange={setDateFilter}
         from={dateRange.from}
-        to={dateRange.to}
-        isAdminRoute={isAdminRoute}
         metrics={metrics}
         mentors={mentors}
         batches={batchData}
@@ -558,7 +580,7 @@ export default function MentorshipPage() {
         onSelectedMentorChange={setSelectedMentorId}
         recordingsOnly={recordingsOnly}
         onRecordingsOnlyChange={setRecordingsOnly}
-        onView={(booking) => setSessionToView(booking)}
+        onView={openBookingDetails}
         onCancel={(booking) => { setCancelDialogVariant('default'); setSessionToCancel({ bookingId: booking.id, mentor: booking.mentor, student: booking.student, slotStart: booking.slotStart, slotEnd: booking.slotEnd }) }}
         loading={sessionsLoading || coursesLoading}
         error={sessionsError}
@@ -574,8 +596,9 @@ export default function MentorshipPage() {
       />
       <MentorSessionDetailsPanel
         booking={sessionToView}
+        timeline={panelTimeline}
         open={Boolean(sessionToView)}
-        onOpenChange={(open) => { if (!open) setSessionToView(null) }}
+        onOpenChange={(open) => { if (!open) closeSessionDetails() }}
         onCancel={(booking) => {
           const session = booking.session
           setCancelDialogVariant('session-panel')
@@ -590,7 +613,7 @@ export default function MentorshipPage() {
             creditsLeft: session.creditsLeft,
             creditsAssigned: session.creditsAssigned,
           })
-          setSessionToView(null)
+          closeSessionDetails()
         }}
       />
     </main>

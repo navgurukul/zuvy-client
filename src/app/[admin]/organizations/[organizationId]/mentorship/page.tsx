@@ -548,7 +548,12 @@ export default function OrganizationMentorshipPage() {
                         >
                           Join session
                         </Button>
-                        <Button size="sm" variant="outline" className="h-7 bg-white px-2.5 text-xs">Details</Button>
+                        {/* Opens the session's full details on its course Mentorship page */}
+                        <Button asChild size="sm" variant="outline" className="h-7 bg-white px-2.5 text-xs">
+                          <Link href={`/${role}/organizations/${orgId}/courses/${session.bootcampId}/mentorship?session=${session.bookingId}`}>
+                            Details
+                          </Link>
+                        </Button>
                       </div>
 
                       {(!mentorJoined || !studentJoined) && (

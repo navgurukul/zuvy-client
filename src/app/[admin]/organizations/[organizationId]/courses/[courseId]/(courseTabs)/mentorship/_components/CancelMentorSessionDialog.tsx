@@ -10,8 +10,15 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select'
+import type { AdminSessionCancellationAskedBy } from '@/app/[admin]/hooks/useAdminCancelMentorSession'
 
-type AskedBy = 'student' | 'mentor' | 'admin'
+type AskedBy = AdminSessionCancellationAskedBy
+
+const ASKED_BY_LABEL: Record<AskedBy, string> = {
+    student: 'the student',
+    mentor: 'the mentor',
+    ops: 'Ops',
+}
 
 export type CancelSessionDetails = {
     bookingId: number
@@ -258,10 +265,10 @@ export function CancelMentorSessionDialog({
                                 otherwise it reopens for other students.
                             </li>
                             <li>
-                                The session is marked cancelled by{' '}
-                                {askedBy === 'admin'
-                                    ? 'Ops'
-                                    : askedBy || 'the selected person'}
+                                The session is marked cancelled by Ops
+                                {askedBy && askedBy !== 'ops'
+                                    ? `, at ${ASKED_BY_LABEL[askedBy as AskedBy] ?? 'the selected person'}'s request`
+                                    : ''}
                                 .
                             </li>
                         </ul>

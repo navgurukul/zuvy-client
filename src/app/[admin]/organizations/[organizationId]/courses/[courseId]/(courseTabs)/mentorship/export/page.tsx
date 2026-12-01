@@ -7,9 +7,10 @@ import { ChevronLeft, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useBootcamps } from '@/app/[admin]/hooks/useBootcamps'
-import { useOrganizationMentorSessions } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
+import { LIFECYCLE_STATE_BY_STATUS, useOrganizationMentorSessions } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
 import { useDownloadMentorSessionsCsv } from '@/app/[admin]/hooks/useDownloadMentorSessionsCsv'
 import { DownloadCsvDialog } from '@/app/[admin]/_components/DownloadCsvDialog'
+import { getMentorSessionAttendanceLabel } from '@/utils/mentorSessionAttendance'
 
 /** Format a UTC ISO string as "DD Mon YYYY" */
 function fmtDate(iso: string) {
@@ -19,6 +20,14 @@ function fmtDate(iso: string) {
     month: 'short',
     year: 'numeric',
   }).format(new Date(iso))
+}
+
+/** YYYY-MM-DD in local time, matching the CSV (toISOString() would give the UTC day) */
+function fmtIsoDay(iso: string) {
+  const date = iso ? new Date(iso) : null
+  if (!date || Number.isNaN(date.getTime())) return '—'
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 function fmtTime(iso: string) {
@@ -72,56 +81,45 @@ export default function MentorshipExportPage() {
   const statusFilter = searchParams.get('status') ?? 'All'
   const selectedBatchId = searchParams.get('batchId') ?? ''
   const selectedMentorId = searchParams.get('mentorId') ?? ''
+  const hasRecording = searchParams.get('hasRecording') === 'true'
+  const search = searchParams.get('search') ?? ''
   const dateFrom = searchParams.get('from') ?? ''
   const dateTo = searchParams.get('to') ?? ''
-
-  const currentRole = pathname.split('/')[1]?.toLowerCase()
-  const isAdminRoute = currentRole === 'admin'
 
   const mentorshipHref = pathname.replace(/\/export$/, '')
 
   const { courses } = useBootcamps({ limit: 1000, searchTerm: '', offset: 0 })
   const course = courses.find((c) => String(c.id) === String(courseId))
 
-  const lifecycleStateFilter = isAdminRoute
-    ? ({
-        Upcoming: 'SCHEDULED',
-        Completed: 'COMPLETED',
-        Missed: 'NO_SHOW',
-        Cancelled: 'CANCELLED',
-      } as Record<string, string>)[statusFilter]
-    : undefined
+  // Same course scope and filters as the Mentorship page, for every role
+  const filters = useMemo(() => ({
+    bootcampId: courseId,
+    batchId: selectedBatchId || undefined,
+    mentorId: selectedMentorId || undefined,
+    hasRecording: hasRecording || undefined,
+    lifecycleState: LIFECYCLE_STATE_BY_STATUS[statusFilter],
+    search: search || undefined,
+    from: dateFrom || undefined,
+    to: dateTo || undefined,
+  }), [courseId, selectedBatchId, selectedMentorId, hasRecording, statusFilter, search, dateFrom, dateTo])
 
-  // Fetch just the first 5 rows for the preview table
-  const { sessions, total, loading } = useOrganizationMentorSessions(
+  // First 5 matching rows for the preview; `total` is the number of rows the CSV will have
+  const { sessions: previewSessions, total, loading } = useOrganizationMentorSessions(
     organizationId,
     5,
     0,
-    {
-      batchId: isAdminRoute ? selectedBatchId || undefined : undefined,
-      mentorId: isAdminRoute ? selectedMentorId || undefined : undefined,
-      lifecycleState: lifecycleStateFilter,
-    },
+    filters,
   )
 
-  const previewSessions = useMemo(
-    () =>
-      course
-        ? sessions.filter((s) => s.courseName === course.name)
-        : sessions,
-    [sessions, course],
-  )
-
-  const { downloadCsv, downloading, error } = useDownloadMentorSessionsCsv(
-    organizationId,
-    { lifecycleState: lifecycleStateFilter },
-  )
+  const { downloadCsv, downloading, error } = useDownloadMentorSessionsCsv(organizationId, filters)
 
   // Filter chips for the dialog
   const filterChips: string[] = []
   filterChips.push(selectedMentorId ? 'Filtered mentor' : 'All mentors')
   filterChips.push(selectedBatchId ? 'Filtered batch' : 'All batches')
   filterChips.push(statusFilter !== 'All' ? statusFilter : 'All statuses')
+  if (hasRecording) filterChips.push('Has recording')
+  if (search) filterChips.push(`Search: ${search}`)
 
   const dateRangeLabel =
     dateFrom && dateTo ? `${fmtDate(dateFrom)} – ${fmtDate(dateTo)}` : undefined
@@ -129,11 +127,6 @@ export default function MentorshipExportPage() {
   const dateFilterLabel: Record<string, string> = {
     last7: 'Last 7 days',
     last30: 'Last 30 days',
-    last90: 'Last 90 days',
-    thisMonth: 'This month',
-    lastMonth: 'Last month',
-    next7: 'Next 7 days',
-    next30: 'Next 30 days',
     allTime: 'All time',
   }
 
@@ -242,7 +235,7 @@ export default function MentorshipExportPage() {
                         <td className="px-3 py-2.5">{session.creditsUsed ?? '—'}</td>
                         <td className="px-3 py-2.5">{session.creditsLeft ?? '—'}</td>
                         <td className="whitespace-nowrap px-3 py-2.5">
-                          {session.slotStart ? new Date(session.slotStart).toISOString().slice(0, 10) : '—'}
+                          {fmtIsoDay(session.slotStart)}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5">{fmtTime(session.slotStart)}</td>
                         <td className="whitespace-nowrap px-3 py-2.5">{fmtTime(session.slotEnd)}</td>
@@ -252,7 +245,7 @@ export default function MentorshipExportPage() {
                           </span>
                         </td>
                         <td className="max-w-[120px] truncate px-3 py-2.5 text-muted-foreground">
-                          {(session.attendanceStatus ?? '').replaceAll('_', ' ').toLowerCase() || '—'}
+                          {getMentorSessionAttendanceLabel(session)}
                         </td>
                       </tr>
                     )
@@ -289,8 +282,8 @@ export default function MentorshipExportPage() {
         downloading={downloading}
         error={error}
         onDownload={async () => {
-          await downloadCsv()
-          if (!error) setDialogOpen(false)
+          // Close only when the file was saved; on failure the dialog shows the error
+          if (await downloadCsv()) setDialogOpen(false)
         }}
       />
     </main>

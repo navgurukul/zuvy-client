@@ -14,16 +14,12 @@ import { api } from '@/utils/axios.config'
 import type { OrganizationMentorSessionMetrics } from '@/app/[admin]/hooks/useOrganizationMentorSessionMetrics'
 import type { CourseMentor } from '@/app/[admin]/hooks/useCourseMentors'
 import type { BatchListItem } from '@/app/[admin]/hooks/hookType'
+import { LIFECYCLE_STATE_BY_STATUS } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
 import { createMentorshipColumns, type MentorshipBooking } from './columns'
 
 const dateFilterLabels: Record<string, string> = {
   last7: 'Last 7 days',
   last30: 'Last 30 days',
-  last90: 'Last 90 days',
-  thisMonth: 'This month',
-  lastMonth: 'Last month',
-  next7: 'Next 7 days',
-  next30: 'Next 30 days',
   allTime: 'All time',
 }
 
@@ -40,8 +36,6 @@ type Props = {
   dateFilter: string
   onDateFilterChange: (value: string) => void
   from: string
-  to: string
-  isAdminRoute: boolean
   metrics: OrganizationMentorSessionMetrics | null
   mentors: CourseMentor[]
   batches: BatchListItem[]
@@ -61,30 +55,29 @@ type Props = {
 }
 
 export function MentorshipBookingsTable({
-  bookings, total, pageLimit, onPageChange, courseName, organizationId, courseId, search, onSearchChange, isAdminRoute, metrics, mentors, batches,
+  bookings, total, pageLimit, onPageChange, courseName, organizationId, courseId, search, onSearchChange, metrics, mentors, batches,
   statusFilter, onStatusFilterChange, onResetPage, selectedBatchId, onSelectedBatchChange,
   selectedMentorId, onSelectedMentorChange, recordingsOnly, onRecordingsOnlyChange,
-  dateFilter, onDateFilterChange, from, to,
+  dateFilter, onDateFilterChange, from,
   onView, onCancel, loading = false, error,
 }: Props) {
   const [searchDraft, setSearchDraft] = useState(search)
-  const [batchFilter, setBatchFilter] = useState('All batches')
-  const [mentorFilter, setMentorFilter] = useState('All mentors')
   useEffect(() => setSearchDraft(search), [search])
 
+  // Suggestions use the same course scope and filters as the table
   const fetchSuggestionsApi = useCallback(async (query: string): Promise<Suggestion[]> => {
+    const lifecycleState = LIFECYCLE_STATE_BY_STATUS[statusFilter]
     const response = await api.get<{ data?: MentorshipBooking['session'][] }>(
       '/course-admin/mentor-sessions',
       {
         params: {
           orgId: organizationId,
-          ...(isAdminRoute ? { bootcampId: courseId } : {}),
+          bootcampId: courseId,
           ...(selectedBatchId ? { batchId: selectedBatchId } : {}),
           ...(recordingsOnly ? { hasRecording: true } : {}),
           ...(selectedMentorId ? { mentorId: selectedMentorId } : {}),
-          ...(statusFilter !== 'All' ? { lifecycleState: statusFilter === 'Upcoming' ? 'SCHEDULED' : statusFilter === 'Missed' ? 'MISSED' : statusFilter.toUpperCase() } : {}),
+          ...(lifecycleState ? { lifecycleState } : {}),
           ...(from ? { from } : {}),
-          ...(to ? { to } : {}),
           search: query,
           limit: 10,
           offset: 0,
@@ -98,7 +91,7 @@ export function MentorshipBookingsTable({
       studentEmail: session.student.email,
       searchValue: query,
     }))
-  }, [courseId, from, isAdminRoute, organizationId, recordingsOnly, selectedBatchId, selectedMentorId, statusFilter, to])
+  }, [courseId, from, organizationId, recordingsOnly, selectedBatchId, selectedMentorId, statusFilter])
 
   const fetchSearchResultsApi = useCallback(async (query: string) => {
     onResetPage()
@@ -111,14 +104,9 @@ export function MentorshipBookingsTable({
     onSearchChange('')
   }, [onResetPage, onSearchChange])
 
-  const visibleBookings = useMemo(() => bookings.filter((booking) => {
-    return (statusFilter === 'All' || booking.status === statusFilter)
-      && (isAdminRoute || batchFilter === 'All batches' || booking.batch === batchFilter)
-      && (isAdminRoute ? !selectedMentorId || booking.mentorId === selectedMentorId : mentorFilter === 'All mentors' || booking.mentor === mentorFilter)
-      && (!recordingsOnly || booking.recording)
-  }), [batchFilter, bookings, isAdminRoute, mentorFilter, recordingsOnly, selectedBatchId, selectedMentorId, statusFilter])
+  // The server already applies every filter, so the rows are shown as returned
   const columns = useMemo(() => createMentorshipColumns(onView, onCancel), [onView, onCancel])
-  const table = useReactTable({ data: visibleBookings, columns, getCoreRowModel: getCoreRowModel() })
+  const table = useReactTable({ data: bookings, columns, getCoreRowModel: getCoreRowModel() })
   const clearFilters = () => {
     onResetPage()
     onDateFilterChange('allTime')
@@ -128,8 +116,6 @@ export function MentorshipBookingsTable({
     onRecordingsOnlyChange(false)
     onSearchChange('')
     setSearchDraft('')
-    setBatchFilter('All batches')
-    setMentorFilter('All mentors')
   }
 
   return <Card className="shadow-none">
@@ -138,13 +124,14 @@ export function MentorshipBookingsTable({
         <div><h2 className="font-semibold text-base">Bookings</h2><p className="mt-0.5 text-xs text-muted-foreground">Browse mentorship sessions and attendance.</p></div>
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter bookings by status">
           {[{ label: 'All', value: 'All' }, { label: 'Upcoming', value: 'Upcoming' }, { label: 'Completed', value: 'Completed' }, { label: 'No-shows', value: 'Missed' }, { label: 'Cancelled', value: 'Cancelled' }].map(({ label, value }) => {
-            const count = isAdminRoute && metrics
+            // Course-wide counts for the selected date range; hidden until metrics load
+            const count = metrics
               ? value === 'All' ? metrics.totalSessions
                 : value === 'Upcoming' ? metrics.scheduledSessions
                   : value === 'Completed' ? metrics.completedSessions
                     : value === 'Missed' ? metrics.studentNoShows + metrics.mentorNoShows
                       : metrics.cancelledSessions
-              : value === 'All' ? bookings.length : bookings.filter((booking) => booking.status === value).length
+              : ''
             return <Button key={value} size="sm" variant={statusFilter === value ? 'default' : 'outline'} className="h-7 rounded-full px-3 text-[11px]" onClick={() => { onResetPage(); onStatusFilterChange(value) }}>{label} <span className="ml-1 opacity-75">{count}</span></Button>
           })}
         </div>
@@ -176,60 +163,31 @@ export function MentorshipBookingsTable({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="last7">Last 7 days</SelectItem>
               <SelectItem value="last30">Last 30 days</SelectItem>
-              <SelectItem value="last90">Last 90 days</SelectItem>
-              <SelectItem value="thisMonth">This month</SelectItem>
-              <SelectItem value="lastMonth">Last month</SelectItem>
-              <SelectItem value="next7">Next 7 days</SelectItem>
-              <SelectItem value="next30">Next 30 days</SelectItem>
+              <SelectItem value="last7">Last 7 days</SelectItem>
               <SelectItem value="allTime">All time</SelectItem>
             </SelectContent>
           </Select>
         </div>
-        {isAdminRoute ? (
-          <Select value={selectedMentorId || 'all'} onValueChange={(value) => { onResetPage(); onSelectedMentorChange(value === 'all' ? '' : value) }}>
-            <SelectTrigger aria-label="Filter mentor" className="h-9 border-[#e7e1da] bg-[#fbfaf8] text-xs dark:border-border dark:bg-background">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All mentors</SelectItem>
-              {mentors.map((mentor) => <SelectItem key={mentor.id} value={String(mentor.id)}>{mentor.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        ) : (
-          <Select value={mentorFilter === 'All mentors' ? 'all' : mentorFilter} onValueChange={(value) => setMentorFilter(value === 'all' ? 'All mentors' : value)}>
-            <SelectTrigger aria-label="Filter mentor" className="h-9 border-[#e7e1da] bg-[#fbfaf8] text-xs dark:border-border dark:bg-background">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All mentors</SelectItem>
-              {Array.from(new Set(bookings.map((booking) => booking.mentor))).map((mentor) => <SelectItem key={mentor} value={mentor}>{mentor}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        )}
-        {isAdminRoute ? (
-          <Select value={selectedBatchId || 'all'} onValueChange={(value) => { onResetPage(); onSelectedBatchChange(value === 'all' ? '' : value) }}>
-            <SelectTrigger aria-label="Filter batch" className="h-9 border-[#e7e1da] bg-[#fbfaf8] text-xs dark:border-border dark:bg-background">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All batches</SelectItem>
-              {batches.map((batch) => <SelectItem key={batch.id} value={String(batch.id)}>{batch.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        ) : (
-          <Select value={batchFilter === 'All batches' ? 'all' : batchFilter} onValueChange={(value) => setBatchFilter(value === 'all' ? 'All batches' : value)}>
-            <SelectTrigger aria-label="Filter batch" className="h-9 border-[#e7e1da] bg-[#fbfaf8] text-xs dark:border-border dark:bg-background">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All batches</SelectItem>
-              {Array.from(new Set(bookings.map((booking) => booking.batch).filter((batch) => batch !== '—'))).map((batch) => <SelectItem key={batch} value={batch}>{batch}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        )}
-        <label htmlFor="recordings" className="flex h-9 items-center gap-2 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs dark:border-border dark:bg-background"><Checkbox id="recordings" checked={recordingsOnly} onCheckedChange={(value) => { if (isAdminRoute) onResetPage(); onRecordingsOnlyChange(value === true) }} /><span className="cursor-pointer whitespace-nowrap">Has recording</span></label>
+        <Select value={selectedMentorId || 'all'} onValueChange={(value) => { onResetPage(); onSelectedMentorChange(value === 'all' ? '' : value) }}>
+          <SelectTrigger aria-label="Filter mentor" className="h-9 border-[#e7e1da] bg-[#fbfaf8] text-xs dark:border-border dark:bg-background">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All mentors</SelectItem>
+            {mentors.map((mentor) => <SelectItem key={mentor.id} value={String(mentor.id)}>{mentor.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={selectedBatchId || 'all'} onValueChange={(value) => { onResetPage(); onSelectedBatchChange(value === 'all' ? '' : value) }}>
+          <SelectTrigger aria-label="Filter batch" className="h-9 border-[#e7e1da] bg-[#fbfaf8] text-xs dark:border-border dark:bg-background">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All batches</SelectItem>
+            {batches.map((batch) => <SelectItem key={batch.id} value={String(batch.id)}>{batch.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <label htmlFor="recordings" className="flex h-9 items-center gap-2 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs dark:border-border dark:bg-background"><Checkbox id="recordings" checked={recordingsOnly} onCheckedChange={(value) => { onResetPage(); onRecordingsOnlyChange(value === true) }} /><span className="cursor-pointer whitespace-nowrap">Has recording</span></label>
       </div>
 
       <div className="mt-3 overflow-x-auto">
@@ -264,7 +222,7 @@ export function MentorshipBookingsTable({
       </tbody>
     </table>
       </div>
-      <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground"><span>Showing {visibleBookings.length} bookings{courseName ? ` for ${courseName}` : ''}</span><span>{dateFilterLabels[dateFilter]}</span></div>
+      <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground"><span>Showing {bookings.length} of {total} bookings{courseName ? ` for ${courseName}` : ''}</span><span>{dateFilterLabels[dateFilter]}</span></div>
       <DataTablePagination
         totalStudents={total}
         lastPage={Math.max(1, Math.ceil(total / pageLimit))}

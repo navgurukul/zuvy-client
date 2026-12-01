@@ -20,13 +20,55 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog'
 import type { MentorSessionFeedback } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
+import type { MentorSessionTimelineEvent } from '@/app/[admin]/hooks/useMentorSessionDetails'
 import type { MentorshipBooking } from './columns'
 
 type Props = {
     booking: MentorshipBooking | null
+    /** Full history from GET /course-admin/mentor-sessions/:id; until it loads, a timeline is built from the row */
+    timeline?: MentorSessionTimelineEvent[] | null
     open: boolean
     onOpenChange: (open: boolean) => void
     onCancel: (booking: MentorshipBooking) => void
+}
+
+const WHO: Record<string, string> = { student: 'the student', mentor: 'the mentor', ops: 'Ops', admin: 'Ops' }
+
+/** Label and dot colour for one server timeline event */
+function describeTimelineEvent({ event, metadata }: MentorSessionTimelineEvent): { label: string; tone: string } {
+    switch (event) {
+        case 'BOOKED': return { label: 'Booked by student', tone: 'bg-info' }
+        case 'CONFIRMED': return { label: 'Booking confirmed', tone: 'bg-info' }
+        case 'RESCHEDULE_REQUESTED': return { label: 'Reschedule requested by student', tone: 'bg-warning' }
+        case 'RESCHEDULE_ACCEPTED': return { label: 'Reschedule accepted by mentor', tone: 'bg-warning' }
+        case 'RESCHEDULE_DECLINED': return { label: 'Reschedule declined by mentor', tone: 'bg-muted-foreground' }
+        case 'RESCHEDULE_EXPIRED': return { label: 'Reschedule request expired', tone: 'bg-muted-foreground' }
+        case 'MEETING_STARTED': return { label: 'Meeting started', tone: 'bg-info' }
+        case 'MEETING_ENDED': return { label: 'Meeting ended', tone: 'bg-muted-foreground' }
+        case 'MENTOR_JOINED': return { label: 'Mentor joined', tone: 'bg-success' }
+        case 'STUDENT_JOINED': return { label: 'Student joined', tone: 'bg-success' }
+        case 'MENTOR_LEFT': return { label: 'Mentor left', tone: 'bg-muted-foreground' }
+        case 'STUDENT_LEFT': return { label: 'Student left', tone: 'bg-muted-foreground' }
+        case 'MENTOR_DID_NOT_JOIN': return { label: "Mentor didn't join", tone: 'bg-destructive' }
+        case 'STUDENT_DID_NOT_JOIN': return { label: "Student didn't join", tone: 'bg-destructive' }
+        case 'COMPLETED': return { label: 'Marked complete by mentor', tone: 'bg-success-dark' }
+        case 'CREDIT_RETURNED': return { label: 'Credit returned to student', tone: 'bg-success' }
+        case 'CANCELLED': {
+            const by = metadata?.cancelledBy
+            const asked = metadata?.askedBy && metadata.askedBy !== 'ops' ? WHO[metadata.askedBy] : null
+            const label = by === 'admin' || by === 'ops'
+                ? `Cancelled by Ops${asked ? `, at ${asked}'s request` : ''}`
+                : `Cancelled${by ? ` by ${WHO[by] ?? by}` : ''}`
+            return {
+                label: metadata?.category ? `${label} · ${metadata.category}` : label,
+                tone: 'bg-destructive',
+            }
+        }
+        default: {
+            const text = event.replaceAll('_', ' ').toLowerCase()
+            return { label: text.charAt(0).toUpperCase() + text.slice(1), tone: 'bg-muted-foreground' }
+        }
+    }
 }
 
 const dateTime = (value?: string | null) =>
@@ -83,12 +125,19 @@ const getYoutubeEmbedUrl = (value: string) => {
 
 export function MentorSessionDetailsPanel({
     booking,
+    timeline: serverTimeline,
     open,
     onOpenChange,
     onCancel,
 }: Props) {
     const session = booking?.session
     const timeline = useMemo(() => {
+        // The server's history also has reschedule steps, meeting events and no-shows
+        if (serverTimeline?.length) {
+            return serverTimeline
+                .filter((item) => Boolean(item.timestamp))
+                .map((item) => ({ ...describeTimelineEvent(item), at: item.timestamp }))
+        }
         if (!session) return []
         const items = [
             {
@@ -132,7 +181,7 @@ export function MentorSessionDetailsPanel({
                 Boolean(item.at)
             )
             .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime())
-    }, [session])
+    }, [serverTimeline, session])
 
     if (!booking || !session) return null
     const duration = Math.max(
@@ -373,9 +422,9 @@ export function MentorSessionDetailsPanel({
                     <h3 className="mb-3 text-sm text-start font-semibold">Timeline</h3>
                     {timeline.length ? (
                         <div className="space-y-2">
-                            {timeline.map((item) => (
+                            {timeline.map((item, index) => (
                                 <div
-                                    key={`${item.label}-${item.at}`}
+                                    key={`${item.label}-${item.at}-${index}`}
                                     className="flex items-center justify-between gap-3 text-xs"
                                 >
                                     <span className="flex items-center gap-2 text-xs">
@@ -431,7 +480,8 @@ export function MentorSessionDetailsPanel({
                             </p>
                         )}
                 </section>
-                {booking.status === 'Upcoming' && (
+                {/* Ops can cancel any session that hasn't ended, including a live one */}
+                {(booking.status === 'Upcoming' || booking.status === 'In progress') && (
                     <div className="border-t border-border pt-3">
                         <Button
                             type="button"

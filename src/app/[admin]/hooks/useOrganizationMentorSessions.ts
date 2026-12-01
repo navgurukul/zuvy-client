@@ -55,6 +55,17 @@ export interface MentorSessionFilters {
   search?: string
 }
 
+/**
+ * Status tab -> lifecycleState accepted by /course-admin/mentor-sessions, /metrics and /export
+ * (server: MENTOR_SESSION_LIFECYCLE_STATES). "All" has no entry, so no filter is sent.
+ */
+export const LIFECYCLE_STATE_BY_STATUS: Record<string, string> = {
+  Upcoming: 'SCHEDULED',
+  Completed: 'COMPLETED',
+  Missed: 'MISSED',
+  Cancelled: 'CANCELLED',
+}
+
 /** Query params for the course-admin mentor-session endpoints; unset filters are left out */
 export const buildMentorSessionParams = (orgId: string | number, filters: MentorSessionFilters) => ({
   orgId,
