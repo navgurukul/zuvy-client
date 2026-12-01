@@ -105,7 +105,7 @@ export function useDownloadMentorSessionsCsv(
     setDownloading(true)
     setError(null)
     try {
-      const response = await api.get<Blob>('http://localhost:5000/course-admin/mentor-sessions/export', {
+      const response = await api.get<Blob>('/course-admin/mentor-sessions/export', {
         params: { orgId, bootcampId, ...(lifecycleState ? { lifecycleState } : {}) },
         responseType: 'blob',
       })

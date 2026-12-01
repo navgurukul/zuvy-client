@@ -66,6 +66,8 @@ interface BatchData {
 interface StoreCourseData {
     courseData: CourseData | null
     Permissions: Permissions
+    mentorshipByCourseId: Record<number, boolean>
+    setBootcamps: (bootcamps: { id: number; mentorshipEnabled?: boolean }[]) => void
     setCourseData: (newValue: CourseData) => void
     setPermissions: (newValue: Permissions) => void
     fetchCourseDetails: (courseId: number) => Promise<boolean>
@@ -96,6 +98,13 @@ export interface quiz {
 }
 
 export const getCourseData = create<StoreCourseData>((set) => ({
+    mentorshipByCourseId: {},
+    setBootcamps: (bootcamps) => set((state) => ({
+        mentorshipByCourseId: {
+            ...state.mentorshipByCourseId,
+            ...Object.fromEntries(bootcamps.map(({ id, mentorshipEnabled }) => [id, mentorshipEnabled === true])),
+        },
+    })),
     courseData: {
         id: 0,
         name: '',

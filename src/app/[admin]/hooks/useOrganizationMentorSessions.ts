@@ -19,6 +19,8 @@ export interface OrganizationMentorSession {
   attendanceStatus: string
   mentorRating?: number | null
   studentRating?: number | null
+  mentorFeedback?: MentorSessionFeedback
+  studentFeedback?: MentorSessionFeedback
   studentAttendance?: { status?: string; joinedAt?: string | null; leftAt?: string | null; lateByMinutes?: number | null }
   mentorAttendance?: { status?: string; joinedAt?: string | null; leftAt?: string | null; lateByMinutes?: number | null }
   recordingUrl?: string | null
@@ -30,7 +32,14 @@ export interface OrganizationMentorSession {
   cancellationReason?: string | null
   joinedAt?: string | null
   leftAt?: string | null
+  nextEligibleDate?: string | null
+  rescheduleStatus?: string | null
 }
+
+export type MentorSessionFeedback = {
+  notes?: string | null
+  areasOfImprovement?: string | null
+} | string | null
 
 type MentorSessionsResponse = {
   status?: string
@@ -42,13 +51,16 @@ type MentorSessionsResponse = {
 
 export function useOrganizationMentorSessions(
   orgId?: string | number,
-  limit = 100,
+  limit = 10,
   offset = 0,
   bootcampId?: string | number,
   batchId?: string | number,
   hasRecording?: boolean,
   mentorId?: string | number,
   lifecycleState?: string,
+  search?: string,
+  from?: string,
+  to?: string,
 ) {
   const [sessions, setSessions] = useState<OrganizationMentorSession[]>([])
   const [total, setTotal] = useState<number | null>(null)
@@ -66,7 +78,7 @@ export function useOrganizationMentorSessions(
     setLoading(true)
     setError(null)
     try {
-      const response = await api.get<MentorSessionsResponse>('http://localhost:5000/course-admin/mentor-sessions', {
+      const response = await api.get<MentorSessionsResponse>('/course-admin/mentor-sessions', {
         params: {
           orgId,
           ...(bootcampId ? { bootcampId } : {}),
@@ -74,6 +86,9 @@ export function useOrganizationMentorSessions(
           ...(hasRecording ? { hasRecording: true } : {}),
           ...(mentorId ? { mentorId } : {}),
           ...(lifecycleState ? { lifecycleState } : {}),
+          ...(search?.trim() ? { search: search.trim() } : {}),
+          ...(from ? { from } : {}),
+          ...(to ? { to } : {}),
           limit,
           offset,
         },
@@ -89,7 +104,7 @@ export function useOrganizationMentorSessions(
     } finally {
       setLoading(false)
     }
-  }, [orgId, limit, offset, bootcampId, batchId, hasRecording, mentorId, lifecycleState])
+  }, [orgId, limit, offset, bootcampId, batchId, hasRecording, mentorId, lifecycleState, search, from, to])
 
   useEffect(() => { void fetchSessions() }, [fetchSessions])
 

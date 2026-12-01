@@ -78,6 +78,7 @@ import type {
 } from '@/app/[admin]/organizations/[organizationId]/courses/[courseId]/submissionVideo/submissionVideoIdPageType'
 import { getUser } from '@/store/store'
 import { useParams } from 'next/navigation'
+import { getCourseData } from '@/store/store'
 
 type UseBootcampsArgs = {
     limit: number | string
@@ -142,6 +143,7 @@ export function useBootcamps({
                     : base
                 const res = await api.get<CoursesResponse>(url)
                 setCourses(res.data.data)
+                getCourseData.getState().setBootcamps(res.data.data)
                 setTotalBootcamps(res.data.totalBootcamps)
                 setTotalPages(res.data.totalPages)
 

@@ -39,7 +39,7 @@ async function fetchLive(orgId: number, bootcampId?: number): Promise<LiveSessio
   if (bootcampId) params.bootcampId = bootcampId
 
   const response = await axios.get<LiveSessionsResponse>(
-    'http://localhost:5000/admin/mentor-sessions/live',
+    '/admin/mentor-sessions/live',
     {
       params,
       headers: token ? { Authorization: `Bearer ${token}` } : {},

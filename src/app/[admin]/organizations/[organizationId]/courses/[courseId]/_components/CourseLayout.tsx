@@ -25,6 +25,7 @@ import {
     ExternalLink
 } from 'lucide-react'
 import {CourseLayoutSkeleton} from '@/app/[admin]/organizations/[organizationId]/courses/[courseId]/_components/adminSkeleton'
+import { useOrganizationMentorSessionMetrics } from '@/app/[admin]/hooks/useOrganizationMentorSessionMetrics'
 
 function CourseLayout() {
     const router = useRouter()
@@ -33,8 +34,12 @@ function CourseLayout() {
     const userRole = user?.rolesList?.[0]?.toLowerCase() || ''
     const orgId = Number(organizationId) || user?.orgId; 
     const { courseData, Permissions } = getCourseData()
+    const mentorshipEnabled = getCourseData((state) => state.mentorshipByCourseId[Number(courseId)] === true)
     const pathname = usePathname()
     const role = pathname.split('/')[1]
+    const isOpsRole = role?.toLowerCase() === 'ops' || userRole === 'ops'
+    const resolvedCourseId = Array.isArray(courseId) ? courseId[0] : courseId
+    const { metrics: mentorshipMetrics } = useOrganizationMentorSessionMetrics(orgId ?? undefined, resolvedCourseId, isOpsRole)
     const [loading, setLoading] = useState(true)
 
     const courseMenu = [
@@ -147,6 +152,7 @@ if (loading) {
                     >
                         <TabsList className="w-full bg-card border border-border items-center rounded-lg p-1 h-12 flex flex-nowrap justify-around overflow-x-auto">
                             {courseMenu?.map(({ title, href, icon }) => {
+                                if (title === 'Mentorship' && !mentorshipEnabled) return null
                                 // Check permissions based on tab title
                                 const shouldRender = (() => {
                                     switch(title) {
@@ -161,7 +167,9 @@ if (loading) {
                                         case 'Submissions':
                                             return Permissions?.viewSubmission;
                                         case 'Mentorship':
-                                            return Permissions?.viewSubmission || Permissions?.viewSetting;
+                                            return (Permissions?.viewSubmission || Permissions?.viewSetting)
+                                                && mentorshipEnabled
+                                                && (!isOpsRole || mentorshipMetrics?.viewMentorship === true);
                                         case 'Settings':
                                             return Permissions?.viewSetting;
                                         default:

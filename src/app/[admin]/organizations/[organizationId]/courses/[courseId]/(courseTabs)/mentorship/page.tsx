@@ -1,13 +1,12 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useParams, usePathname } from 'next/navigation'
-import { CalendarDays, CheckCircle2, Clock3, Download, Mail, RefreshCw, Search, Star, Users, XCircle, AlertTriangle, Video, VideoOff } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation'
+import Link from 'next/link'
+import { CalendarDays, CheckCircle2, Clock3, Download, Mail, RefreshCw, Star, Users, XCircle, AlertTriangle, Video, VideoOff, Settings, UserCheck } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useBootcamps } from '@/app/[admin]/hooks/useBootcamps'
 import { useBatchList } from '@/app/[admin]/hooks/useBatchList'
@@ -15,19 +14,54 @@ import { useCourseMentors } from '@/app/[admin]/hooks/useCourseMentors'
 import { useOrganizationMentorSessions } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
 import { useOrganizationMentorSessionMetrics } from '@/app/[admin]/hooks/useOrganizationMentorSessionMetrics'
 import { useDownloadMentorSessionsCsv } from '@/app/[admin]/hooks/useDownloadMentorSessionsCsv'
-import { useCancelMentorSlotBooking } from '@/app/student/hooks/useCancelMentorSlotBooking'
+import { useAdminCancelMentorSession } from '@/app/[admin]/hooks/useAdminCancelMentorSession'
 import type { OrganizationMentorSession } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
-import { useLiveMentorSessions } from '@/app/[admin]/hooks/useLiveMentorSessions'
-import type { LiveMentorSession } from '@/app/[admin]/hooks/useLiveMentorSessions'
+import { useCourseLiveMentorSessions } from '@/app/[admin]/hooks/useCourseLiveMentorSessions'
+import type { CourseLiveMentorSession } from '@/app/[admin]/hooks/useCourseLiveMentorSessions'
 import { CancelMentorSessionDialog, type CancelSessionDetails } from './_components/CancelMentorSessionDialog'
 import { MentorshipBookingsTable } from './_components/MentorshipBookingsTable'
 import { type MentorshipBooking } from './_components/columns'
+import { MentorSessionDetailsPanel } from './_components/MentorSessionDetailsPanel'
+import { POSITION } from '@/utils/constant'
+import { getCourseData, getUser } from '@/store/store'
 
 const toneStyles: Record<string, string> = {
   red: 'border-red-300 ring-2 ring-red-100 dark:ring-red-900/40',
   amber: 'border-amber-300 ring-2 ring-amber-100 dark:ring-amber-900/40',
   green: 'border-border',
   blue: 'border-border',
+}
+
+function MentorshipPageSkeleton() {
+  return (
+    <main aria-label="Loading mentorship" className="space-y-4 pb-10 pt-4 text-left">
+      <section className="flex items-center justify-between gap-4">
+        <div className="space-y-2">
+          <Skeleton className="h-6 w-36" />
+          <Skeleton className="h-4 w-80 max-w-full" />
+        </div>
+        <Skeleton className="h-9 w-28" />
+      </section>
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        {Array.from({ length: 6 }).map((_, index) => (
+          <Card key={index} className="shadow-none"><CardContent className="space-y-2 p-4">
+            <Skeleton className="h-4 w-4 rounded-full" />
+            <Skeleton className="h-6 w-12" />
+            <Skeleton className="h-3 w-24" />
+          </CardContent></Card>
+        ))}
+      </section>
+      <Card className="shadow-none"><CardContent className="space-y-4 p-4">
+        <div className="flex items-center justify-between"><Skeleton className="h-5 w-28" /><Skeleton className="h-9 w-24" /></div>
+        <Skeleton className="h-32 w-full" />
+      </CardContent></Card>
+      <Card className="shadow-none"><CardContent className="space-y-4 p-4">
+        <div className="flex items-center justify-between"><Skeleton className="h-5 w-24" /><Skeleton className="h-8 w-64 max-w-full" /></div>
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-40 w-full" />
+      </CardContent></Card>
+    </main>
+  )
 }
 
 function toBooking(session: OrganizationMentorSession): MentorshipBooking {
@@ -70,20 +104,22 @@ function toBooking(session: OrganizationMentorSession): MentorshipBooking {
     recordingStatus: session.recordingStatus ?? null,
     slotStart: session.slotStart,
     slotEnd: session.slotEnd,
+    session,
   }
 }
 
 /** Derive tone, label, and time strings from a live session */
-function getLiveCardProps(session: LiveMentorSession) {
-  const mentorJoined = !session.notJoined.includes('mentor')
-  const studentJoined = !session.notJoined.includes('student')
+function getLiveCardProps(session: CourseLiveMentorSession) {
   const state = (session.lifecycleState ?? '').toUpperCase()
+  const isStartingSoon = state === 'STARTING_SOON' || session.phase === 'starting_soon'
+  const mentorJoined = Boolean(session.mentor.joinedAt) && !session.notJoined.includes('mentor')
+  const studentJoined = Boolean(session.student.joinedAt) && !session.notJoined.includes('student')
 
   let tone: string
   let statusLabel: string
   if (!mentorJoined && studentJoined) { tone = 'red'; statusLabel = 'Mentor not joined' }
   else if (mentorJoined && !studentJoined) { tone = 'amber'; statusLabel = 'Student not joined' }
-  else if (state === 'STARTING_SOON' || session.phase === 'starting_soon') { tone = 'blue'; statusLabel = 'Starting soon' }
+  else if (isStartingSoon) { tone = 'blue'; statusLabel = 'Starting soon' }
   else { tone = 'green'; statusLabel = 'In progress' }
 
   const slotStart = new Date(session.slotStart)
@@ -98,25 +134,78 @@ function getLiveCardProps(session: LiveMentorSession) {
   return { tone, statusLabel, started, time, mentorJoined, studentJoined, initials }
 }
 
+function getDateRange(preset: string) {
+  const today = new Date()
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  const endOfDay = (date: Date) => {
+    date.setHours(23, 59, 59, 999)
+    return date
+  }
+
+  if (preset === 'allTime') return { from: '', to: '' }
+
+  switch (preset) {
+    case 'last7':
+      start.setDate(start.getDate() - 6)
+      return { from: start.toISOString(), to: endOfDay(new Date()).toISOString() }
+    case 'last90':
+      start.setDate(start.getDate() - 89)
+      return { from: start.toISOString(), to: endOfDay(new Date()).toISOString() }
+    case 'thisMonth':
+      return {
+        from: new Date(today.getFullYear(), today.getMonth(), 1).toISOString(),
+        to: endOfDay(new Date(today.getFullYear(), today.getMonth() + 1, 0)).toISOString(),
+      }
+    case 'lastMonth':
+      return {
+        from: new Date(today.getFullYear(), today.getMonth() - 1, 1).toISOString(),
+        to: endOfDay(new Date(today.getFullYear(), today.getMonth(), 0)).toISOString(),
+      }
+    case 'next7': {
+      const end = new Date(start)
+      end.setDate(end.getDate() + 6)
+      return { from: start.toISOString(), to: endOfDay(end).toISOString() }
+    }
+    case 'next30': {
+      const end = new Date(start)
+      end.setDate(end.getDate() + 29)
+      return { from: start.toISOString(), to: endOfDay(end).toISOString() }
+    }
+    case 'last30':
+    default:
+      start.setDate(start.getDate() - 29)
+      return { from: start.toISOString(), to: endOfDay(new Date()).toISOString() }
+  }
+}
+
 export default function MentorshipPage() {
   const { organizationId, courseId } = useParams<{ organizationId: string; courseId: string }>()
   const pathname = usePathname()
-  const isAdminRoute = pathname.split('/')[1] === 'admin'
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const { user } = getUser()
+  const currentRole = pathname.split('/')[1]?.toLowerCase()
+  const isAdminRoute = currentRole === 'admin'
+  const isOpsRoute = currentRole === 'ops' || user?.rolesList?.[0]?.toLowerCase() === 'ops'
   const { courses, loading: coursesLoading } = useBootcamps({ limit: 1000, searchTerm: '', offset: 0 })
   const course = courses.find((item) => String(item.id) === String(courseId))
   const { batchData } = useBatchList(courseId, { enabled: isAdminRoute })
   const { mentors } = useCourseMentors(organizationId, courseId, isAdminRoute)
-  const { metrics, error: metricsError } = useOrganizationMentorSessionMetrics(organizationId, courseId, isAdminRoute)
+  const { metrics, loading: metricsLoading, error: metricsError, refetchMetrics } = useOrganizationMentorSessionMetrics(organizationId, courseId, isAdminRoute || isOpsRoute)
+  const { Permissions } = getCourseData()
   const [offset, setOffset] = useState(0)
+  const pageLimit = Number(searchParams.get('limit') || POSITION) || Number(POSITION)
   const [recordingsOnly, setRecordingsOnly] = useState(false)
   const [selectedBatchId, setSelectedBatchId] = useState('')
   const [selectedMentorId, setSelectedMentorId] = useState('')
   const [statusFilter, setStatusFilter] = useState('All')
+  const [dateFilter, setDateFilter] = useState('last30')
+  const [bookingsSearch, setBookingsSearch] = useState(() => searchParams.get('search') ?? '')
+  const dateRange = useMemo(() => getDateRange(dateFilter), [dateFilter])
   const lifecycleStateFilter = isAdminRoute
     ? ({ Upcoming: 'SCHEDULED', Completed: 'COMPLETED', Missed: 'NO_SHOW', Cancelled: 'CANCELLED' } as Record<string, string>)[statusFilter]
     : undefined
-  const pageLimit = isAdminRoute && selectedMentorId ? 10 : 100
-  const { sessions: apiSessions, loading: sessionsLoading, error: sessionsError, refetchSessions } = useOrganizationMentorSessions(
+  const { sessions: apiSessions, total: sessionsTotal, loading: sessionsLoading, error: sessionsError, refetchSessions } = useOrganizationMentorSessions(
     organizationId,
     pageLimit,
     offset,
@@ -125,233 +214,104 @@ export default function MentorshipPage() {
     isAdminRoute && recordingsOnly ? true : undefined,
     isAdminRoute ? selectedMentorId || undefined : undefined,
     lifecycleStateFilter,
+    bookingsSearch,
+    dateRange.from,
+    dateRange.to,
   )
-  const { cancelBooking, isCancelling, error: cancelError } = useCancelMentorSlotBooking()
+  const { cancelSession, isCancelling, error: cancelError } = useAdminCancelMentorSession()
   const [sessionToCancel, setSessionToCancel] = useState<CancelSessionDetails | null>(null)
+  const [cancelDialogVariant, setCancelDialogVariant] = useState<'default' | 'session-panel'>('default')
+  const [sessionToView, setSessionToView] = useState<MentorshipBooking | null>(null)
+  const resetBookingsPage = () => {
+    setOffset(0)
+    if (searchParams.get('page') === '1') return
+    const params = new URLSearchParams(searchParams.toString())
+    params.set('page', '1')
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false })
+  }
   useEffect(() => {
     setSelectedBatchId('')
     setSelectedMentorId('')
-    setOffset(0)
+    resetBookingsPage()
   }, [courseId])
   const courseSessions = useMemo(() => course ? apiSessions.filter((session) => session.courseName === course.name) : [], [apiSessions, course])
   const bookings = useMemo(() => courseSessions.map(toBooking), [courseSessions])
 
   // Live Now — real API (orgId required, bootcampId scopes to this course)
-  const { sessions: liveSessionsFromApi, total: liveTotalFromApi, needsAttentionCount: needsAttentionCountFromApi, loading: liveLoading, stale: liveStale, refetch: refetchLive } = useLiveMentorSessions(organizationId, courseId)
+  const { sessions: liveSessions, total: liveTotal, needsAttentionCount, loading: liveLoadingFinal, stale: liveStaleFinal, refetch: refetchLive } = useCourseLiveMentorSessions(organizationId, courseId)
 
-  // ── TODO: REMOVE BEFORE PUSH ── dummy data to preview Live Now cards while API returns empty ──
-  const DUMMY_LIVE_SESSIONS: LiveMentorSession[] = [
-    {
-      bookingId: 9001,
-      bootcampId: 1041,
-      bootcampName: 'Full Stack Bootcamp',
-      topic: 'React hooks deep dive',
-      slotStart: new Date(Date.now() - 12 * 60_000).toISOString(),
-      slotEnd: new Date(Date.now() + 48 * 60_000).toISOString(),
-      lifecycleState: 'IN_PROGRESS',
-      phase: 'in_progress',
-      notJoined: [],
-      needsAttention: false,
-      mentor: { id: '101', name: 'Priya Sharma', email: 'priya@example.com', joinedAt: new Date(Date.now() - 11 * 60_000).toISOString() },
-      student: { id: '201', name: 'Arjun Mehta', email: 'arjun@example.com', joinedAt: new Date(Date.now() - 10 * 60_000).toISOString() },
-      meetingLink: 'https://meet.example.com/room-1',
-    },
-    {
-      bookingId: 9002,
-      bootcampId: 1041,
-      bootcampName: 'Full Stack Bootcamp',
-      topic: 'Node.js REST APIs',
-      slotStart: new Date(Date.now() - 5 * 60_000).toISOString(),
-      slotEnd: new Date(Date.now() + 55 * 60_000).toISOString(),
-      lifecycleState: 'IN_PROGRESS',
-      phase: 'in_progress',
-      notJoined: ['student'],
-      needsAttention: true,
-      mentor: { id: '102', name: 'Rahul Verma', email: 'rahul@example.com', joinedAt: new Date(Date.now() - 4 * 60_000).toISOString() },
-      student: { id: '202', name: 'Sneha Patel', email: 'sneha@example.com', joinedAt: null },
-      meetingLink: 'https://meet.example.com/room-2',
-    },
-    {
-      bookingId: 9003,
-      bootcampId: 1041,
-      bootcampName: 'Full Stack Bootcamp',
-      topic: 'SQL & Database design',
-      slotStart: new Date(Date.now() + 3 * 60_000).toISOString(),
-      slotEnd: new Date(Date.now() + 63 * 60_000).toISOString(),
-      lifecycleState: 'STARTING_SOON',
-      phase: 'starting_soon',
-      notJoined: ['mentor', 'student'],
-      needsAttention: false,
-      mentor: { id: '103', name: 'Anita Nair', email: 'anita@example.com', joinedAt: null },
-      student: { id: '203', name: 'Karan Singh', email: 'karan@example.com', joinedAt: null },
-      meetingLink: 'https://meet.example.com/room-3',
-    },
-    // row 2
-    {
-      bookingId: 9004,
-      bootcampId: 1041,
-      bootcampName: 'Full Stack Bootcamp',
-      topic: 'Pandas & NumPy',
-      slotStart: new Date(Date.now() - 8 * 60_000).toISOString(),
-      slotEnd: new Date(Date.now() + 52 * 60_000).toISOString(),
-      lifecycleState: 'IN_PROGRESS',
-      phase: 'in_progress',
-      notJoined: ['mentor'],
-      needsAttention: true,
-      mentor: { id: '104', name: 'Vikram Rao', email: 'vikram@example.com', joinedAt: null },
-      student: { id: '204', name: 'Pooja Iyer', email: 'pooja@example.com', joinedAt: new Date(Date.now() - 7 * 60_000).toISOString() },
-      meetingLink: 'https://meet.example.com/room-4',
-    },
-    {
-      bookingId: 9005,
-      bootcampId: 1041,
-      bootcampName: 'Full Stack Bootcamp',
-      topic: 'Machine Learning basics',
-      slotStart: new Date(Date.now() - 2 * 60_000).toISOString(),
-      slotEnd: new Date(Date.now() + 58 * 60_000).toISOString(),
-      lifecycleState: 'IN_PROGRESS',
-      phase: 'in_progress',
-      notJoined: [],
-      needsAttention: false,
-      mentor: { id: '105', name: 'Deepa Menon', email: 'deepa@example.com', joinedAt: new Date(Date.now() - 2 * 60_000).toISOString() },
-      student: { id: '205', name: 'Rohan Das', email: 'rohan@example.com', joinedAt: new Date(Date.now() - 1 * 60_000).toISOString() },
-      meetingLink: 'https://meet.example.com/room-5',
-    },
-    {
-      bookingId: 9006,
-      bootcampId: 1041,
-      bootcampName: 'Full Stack Bootcamp',
-      topic: 'Statistics for ML',
-      slotStart: new Date(Date.now() + 7 * 60_000).toISOString(),
-      slotEnd: new Date(Date.now() + 67 * 60_000).toISOString(),
-      lifecycleState: 'STARTING_SOON',
-      phase: 'starting_soon',
-      notJoined: ['mentor', 'student'],
-      needsAttention: false,
-      mentor: { id: '106', name: 'Suresh Nair', email: 'suresh@example.com', joinedAt: null },
-      student: { id: '206', name: 'Meena Pillai', email: 'meena@example.com', joinedAt: null },
-      meetingLink: 'https://meet.example.com/room-6',
-    },
-    {
-      bookingId: 9007,
-      bootcampId: 1041,
-      bootcampName: 'Full Stack Bootcamp',
-      topic: 'Figma prototyping',
-      slotStart: new Date(Date.now() - 15 * 60_000).toISOString(),
-      slotEnd: new Date(Date.now() + 45 * 60_000).toISOString(),
-      lifecycleState: 'IN_PROGRESS',
-      phase: 'in_progress',
-      notJoined: ['student'],
-      needsAttention: true,
-      mentor: { id: '107', name: 'Kavya Reddy', email: 'kavya@example.com', joinedAt: new Date(Date.now() - 14 * 60_000).toISOString() },
-      student: { id: '207', name: 'Amit Shah', email: 'amit@example.com', joinedAt: null },
-      meetingLink: 'https://meet.example.com/room-7',
-    },
-    // row 3
-    {
-      bookingId: 9008,
-      bootcampId: 1041,
-      bootcampName: 'Full Stack Bootcamp',
-      topic: 'User research methods',
-      slotStart: new Date(Date.now() - 20 * 60_000).toISOString(),
-      slotEnd: new Date(Date.now() + 40 * 60_000).toISOString(),
-      lifecycleState: 'IN_PROGRESS',
-      phase: 'in_progress',
-      notJoined: [],
-      needsAttention: false,
-      mentor: { id: '108', name: 'Nisha Kulkarni', email: 'nisha@example.com', joinedAt: new Date(Date.now() - 19 * 60_000).toISOString() },
-      student: { id: '208', name: 'Pradeep Joshi', email: 'pradeep@example.com', joinedAt: new Date(Date.now() - 18 * 60_000).toISOString() },
-      meetingLink: 'https://meet.example.com/room-8',
-    },
-    {
-      bookingId: 9009,
-      bootcampId: 1041,
-      bootcampName: 'Full Stack Bootcamp',
-      topic: 'Docker & Kubernetes',
-      slotStart: new Date(Date.now() + 1 * 60_000).toISOString(),
-      slotEnd: new Date(Date.now() + 61 * 60_000).toISOString(),
-      lifecycleState: 'STARTING_SOON',
-      phase: 'starting_soon',
-      notJoined: ['mentor', 'student'],
-      needsAttention: false,
-      mentor: { id: '109', name: 'Ravi Shankar', email: 'ravi@example.com', joinedAt: null },
-      student: { id: '209', name: 'Latha Bose', email: 'latha@example.com', joinedAt: null },
-      meetingLink: 'https://meet.example.com/room-9',
-    },
-    {
-      bookingId: 9010,
-      bootcampId: 1041,
-      bootcampName: 'Full Stack Bootcamp',
-      topic: 'CI/CD pipelines',
-      slotStart: new Date(Date.now() - 3 * 60_000).toISOString(),
-      slotEnd: new Date(Date.now() + 57 * 60_000).toISOString(),
-      lifecycleState: 'IN_PROGRESS',
-      phase: 'in_progress',
-      notJoined: ['mentor'],
-      needsAttention: true,
-      mentor: { id: '110', name: 'Ganesh Murthy', email: 'ganesh@example.com', joinedAt: null },
-      student: { id: '210', name: 'Swati Desai', email: 'swati@example.com', joinedAt: new Date(Date.now() - 2 * 60_000).toISOString() },
-      meetingLink: 'https://meet.example.com/room-10',
-    },
-    {
-      bookingId: 9011,
-      bootcampId: 1041,
-      bootcampName: 'Full Stack Bootcamp',
-      topic: 'Terraform basics',
-      slotStart: new Date(Date.now() - 9 * 60_000).toISOString(),
-      slotEnd: new Date(Date.now() + 51 * 60_000).toISOString(),
-      lifecycleState: 'IN_PROGRESS',
-      phase: 'in_progress',
-      notJoined: [],
-      needsAttention: false,
-      mentor: { id: '111', name: 'Sonal Tiwari', email: 'sonal@example.com', joinedAt: new Date(Date.now() - 8 * 60_000).toISOString() },
-      student: { id: '211', name: 'Kunal Saxena', email: 'kunal@example.com', joinedAt: new Date(Date.now() - 7 * 60_000).toISOString() },
-      meetingLink: 'https://meet.example.com/room-11',
-    },
-  ]
-  // ── PREVIEW_STATE: set to 'loading' | 'empty' | 'error' | 'data' to preview each UI state.
-  //    Set back to 'data' (or remove) before pushing.
-  // eslint-disable-next-line @typescript-eslint/no-inferrable-types
-  const PREVIEW_STATE: string = 'empty'
-
-  const liveSessions   = PREVIEW_STATE === 'empty' || PREVIEW_STATE === 'loading' || PREVIEW_STATE === 'error' ? [] : (liveSessionsFromApi.length === 0 ? DUMMY_LIVE_SESSIONS : liveSessionsFromApi)
-  const liveTotal      = PREVIEW_STATE === 'empty' || PREVIEW_STATE === 'loading' || PREVIEW_STATE === 'error' ? 0  : (liveSessionsFromApi.length === 0 ? DUMMY_LIVE_SESSIONS.length : liveTotalFromApi)
-  const needsAttentionCount = PREVIEW_STATE === 'empty' || PREVIEW_STATE === 'loading' || PREVIEW_STATE === 'error' ? 0 : (liveSessionsFromApi.length === 0 ? 4 : needsAttentionCountFromApi)
-  const liveLoadingFinal = PREVIEW_STATE === 'loading' ? true  : PREVIEW_STATE === 'empty' || PREVIEW_STATE === 'error' ? false : liveLoading
-  const liveStaleFinal   = PREVIEW_STATE === 'error'   ? true  : PREVIEW_STATE === 'loading' || PREVIEW_STATE === 'empty' ? false : liveStale
-  // ── END DUMMY DATA ──
   const [liveRefreshedAt, setLiveRefreshedAt] = useState('')
+  const [copiedEmailKey, setCopiedEmailKey] = useState<string | null>(null)
+  const copyFeedbackTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => {
+    if (copyFeedbackTimeout.current) clearTimeout(copyFeedbackTimeout.current)
+  }, [])
+
   const handleRefreshLive = async () => {
     await refetchLive()
     setLiveRefreshedAt('Updated just now')
   }
 
-  const [query, setQuery] = useState('')
-  const [batchFilter, setBatchFilter] = useState('All batches')
-  const [mentorFilter, setMentorFilter] = useState('All mentors')
-  const [dateFilter, setDateFilter] = useState('Last 30 days')
   const { downloadCsv, downloading: exporting, error: exportError } = useDownloadMentorSessionsCsv(organizationId, courseId, lifecycleStateFilter)
 
-  const visibleBookings = useMemo(() => bookings.filter((booking) => {
-    const searchMatches = `${booking.mentor} ${booking.student} ${booking.mentorEmail} ${booking.studentEmail}`.toLowerCase().includes(query.toLowerCase())
-    return searchMatches
-      && (statusFilter === 'All' || booking.status === statusFilter)
-      && (batchFilter === 'All batches' || booking.batch === batchFilter)
-      && (isAdminRoute ? !selectedMentorId || booking.mentorId === selectedMentorId : mentorFilter === 'All mentors' || booking.mentor === mentorFilter)
-      && (!recordingsOnly || booking.recording)
-  }), [batchFilter, bookings, isAdminRoute, mentorFilter, query, recordingsOnly, selectedMentorId, statusFilter])
-
-  const copyLink = async (text: string) => {
-    try { await navigator.clipboard.writeText(text) } catch { /* Clipboard may be unavailable in preview. */ }
+  const copyEmail = async (text: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedEmailKey(key)
+      if (copyFeedbackTimeout.current) clearTimeout(copyFeedbackTimeout.current)
+      copyFeedbackTimeout.current = setTimeout(() => setCopiedEmailKey(null), 1500)
+    } catch { /* Clipboard may be unavailable in preview. */ }
   }
 
-  const confirmCancellation = useCallback(async (bookingId: number, reason: string, askedBy: 'student' | 'mentor') => {
-    const succeeded = await cancelBooking(bookingId, reason, askedBy, 'instructor')
+  const confirmCancellation = useCallback(async (bookingId: number, askedBy: 'student' | 'mentor' | 'admin', cancellationCategory: string, reason: string) => {
+    const succeeded = await cancelSession(courseId, bookingId, { askedBy, cancellationCategory, reason })
     if (succeeded) {
       setSessionToCancel(null)
-      await refetchSessions()
+      setCancelDialogVariant('default')
+      await Promise.all([refetchSessions(), refetchLive()])
     }
-  }, [cancelBooking, refetchSessions])
+  }, [cancelSession, refetchSessions, refetchLive])
+
+  if ((isAdminRoute || isOpsRoute) && (metricsLoading || (!metrics && !metricsError))) return <MentorshipPageSkeleton />
+
+  if (isOpsRoute && metrics && metrics.viewMentorship !== true) {
+    const settingsHref = `/${pathname.split('/')[1]}/organizations/${organizationId}/courses/${courseId}/settings`
+    return (
+      <div className="px-6 py-3">
+        <p className="text-sm text-muted-foreground text-left">No Mentorship tab: mentorship is off for this course.</p>
+        <div className="flex min-h-[420px] items-center justify-center">
+          <Card className="w-full max-w-xl border-border shadow-sm">
+            <CardContent className="flex flex-col items-center px-8 py-11 text-center">
+              <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-green-50">
+                <UserCheck className="h-7 w-7 text-green-800" aria-hidden="true" />
+              </div>
+              <h2 className="font-heading text-xl font-semibold text-foreground">Mentorship isn&apos;t turned on for this course</h2>
+              <p className="mt-3 max-w-md text-sm leading-6 text-muted-foreground">
+                Turn it on in Settings so students can book mentors. Bookings, live sessions and recordings will then appear here.
+              </p>
+              {Permissions?.viewSetting && (
+                <Button asChild className="mt-6">
+                  <Link href={settingsHref}><Settings className="mr-2 h-4 w-4" />Go to Settings</Link>
+                </Button>
+              )}
+              <p className="mt-5 max-w-md text-xs leading-5 text-muted-foreground">
+                Shown when someone opens /mentorship directly. The button appears only with the View Settings permission.
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    )
+  }
+
+  if ((isAdminRoute || isOpsRoute) && metricsError && !metrics) {
+    return (
+      <div className="space-y-3 px-6 py-6 text-left">
+        <p role="alert" className="text-sm text-red-600">{metricsError}</p>
+        <Button variant="outline" size="sm" onClick={() => void refetchMetrics()}>Retry</Button>
+      </div>
+    )
+  }
 
   return (
     <main className="space-y-4 pb-10 pt-4 text-left">
@@ -511,35 +471,47 @@ export default function MentorshipPage() {
                     <div className="mt-2.5 flex items-center gap-1.5">
                       <Button
                         size="sm"
-                        disabled={!session.meetingLink}
-                        className="h-7 bg-[#28622f] px-3 text-xs font-medium hover:bg-[#204f26]"
-                        onClick={() => session.meetingLink && window.open(session.meetingLink, '_blank')}
+                        disabled={!session.hostMeetingLink && !session.meetingLink}
+                        className="h-6 bg-[#28622f] px-2.5 text-[11px] font-medium hover:bg-[#204f26]"
+                        onClick={() => {
+                          const meetingLink = session.hostMeetingLink || session.meetingLink
+                          if (meetingLink) window.open(meetingLink, '_blank')
+                        }}
                       >
                         Join session
                       </Button>
-                      <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs">Details</Button>
+                      <Button size="sm" variant="outline" className="h-6 bg-white px-2 text-[11px]">Details</Button>
+                      {!mentorJoined && (
+                        <Button size="sm" variant="outline" className="h-6 w-[136px] shrink-0 justify-center bg-white px-2 text-[11px]" onClick={() => copyEmail(session.mentor.email, `${session.bookingId}:mentor`)}>
+                          <Mail className="mr-1 h-3 w-3" />{copiedEmailKey === `${session.bookingId}:mentor` ? 'Copied!' : 'Copy Mentor email'}
+                        </Button>
+                      )}
+                      {!studentJoined && (
+                        <Button size="sm" variant="outline" className="h-6 w-[136px] shrink-0 justify-center bg-white px-2 text-[11px]" onClick={() => copyEmail(session.student.email, `${session.bookingId}:student`)}>
+                          <Mail className="mr-1 h-3 w-3" />{copiedEmailKey === `${session.bookingId}:student` ? 'Copied!' : 'Copy Student email'}
+                        </Button>
+                      )}
+                      {tone !== 'green' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 border-red-200 bg-white px-2 text-[11px] text-red-600 hover:bg-red-50 hover:text-red-700"
+                          onClick={() => {
+                            setCancelDialogVariant('default')
+                            setSessionToCancel({
+                              bookingId: session.bookingId,
+                              mentor: session.mentor.name,
+                              student: session.student.name,
+                              slotStart: session.slotStart,
+                              slotEnd: session.slotEnd,
+                              courseName: session.bootcampName,
+                            })
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                      )}
                     </div>
-
-                    {/* Secondary actions — only when needed */}
-                    {(!mentorJoined || !studentJoined || tone !== 'green') && (
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                        {!mentorJoined && (
-                          <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={() => copyLink(session.mentor.email)}>
-                            <Mail className="mr-1 h-3 w-3" />Mentor email
-                          </Button>
-                        )}
-                        {!studentJoined && (
-                          <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={() => copyLink(session.student.email)}>
-                            <Mail className="mr-1 h-3 w-3" />Student email
-                          </Button>
-                        )}
-                        {tone !== 'green' && (
-                          <Button size="sm" variant="outline" className="h-7 border-red-200 px-2.5 text-xs text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">
-                            Cancel
-                          </Button>
-                        )}
-                      </div>
-                    )}
 
                   </article>
                 )
@@ -550,52 +522,67 @@ export default function MentorshipPage() {
         </CardContent>
       </Card>
 
-      {/* ── Bookings ── */}
-      <Card className="shadow-none">
-        <CardContent className="p-4">
-          <div className="flex flex-col justify-between gap-3 xl:flex-row xl:items-center">
-            <div><h2 className="font-semibold text-lg text-base">Bookings</h2><p className="mt-0.5 text-xs text-muted-foreground">Browse mentorship sessions and attendance.</p></div>
-            <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter bookings by status">
-              {[{ label: 'All', value: 'All' }, { label: 'Upcoming', value: 'Upcoming' }, { label: 'Completed', value: 'Completed' }, { label: 'No-shows', value: 'Missed' }, { label: 'Cancelled', value: 'Cancelled' }].map(({ label, value }) => {
-                const count = isAdminRoute && metrics
-                  ? value === 'All' ? metrics.totalSessions
-                    : value === 'Upcoming' ? metrics.scheduledSessions
-                      : value === 'Completed' ? metrics.completedSessions
-                        : value === 'Missed' ? metrics.studentNoShows + metrics.mentorNoShows
-                          : metrics.cancelledSessions
-                  : value === 'All' ? bookings.length : bookings.filter((booking) => booking.status === value).length
-                return <Button key={value} size="sm" variant={statusFilter === value ? 'default' : 'outline'} className="h-7 rounded-full px-3 text-[11px]" onClick={() => { setOffset(0); setStatusFilter(value) }}>{label} <span className="ml-1 opacity-75">{count}</span></Button>
-              })}
-            </div>
-          </div>
-
-          <div className="mt-3 grid gap-2 lg:grid-cols-[minmax(240px,1fr)_140px_150px_140px_145px]">
-            <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search student or mentor" className="mt-0 h-9 border-[#e7e1da] bg-[#fbfaf8] pl-9 text-xs" /></div>
-            <label className="flex h-9 items-center gap-2 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs"><CalendarDays className="h-3.5 w-3.5 text-slate-600"/><select aria-label="Date range" className="min-w-0 appearance-none bg-transparent outline-none" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)}><option>Last 30 days</option><option>Last 7 days</option><option>All time</option></select></label>
-            {isAdminRoute ? <select aria-label="Filter mentor" className="h-9 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs" value={selectedMentorId} onChange={(event) => { setOffset(0); setSelectedMentorId(event.target.value) }}><option value="">All mentors</option>{mentors.map((mentor) => <option key={mentor.id} value={String(mentor.id)}>{mentor.name}</option>)}</select> : <select aria-label="Filter mentor" className="h-9 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs" value={mentorFilter} onChange={(event) => setMentorFilter(event.target.value)}><option>All mentors</option>{Array.from(new Set(bookings.map((booking) => booking.mentor))).map((mentor) => <option key={mentor}>{mentor}</option>)}</select>}
-            {isAdminRoute ? <select aria-label="Filter batch" className="h-9 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs" value={selectedBatchId} onChange={(event) => { setOffset(0); setSelectedBatchId(event.target.value) }}><option value="">All batches</option>{batchData.map((batch) => <option key={batch.id} value={String(batch.id)}>{batch.name}</option>)}</select> : <select aria-label="Filter batch" className="h-9 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs" value={batchFilter} onChange={(event) => setBatchFilter(event.target.value)}><option>All batches</option>{Array.from(new Set(bookings.map((booking) => booking.batch).filter((batch) => batch !== '—'))).map((batch) => <option key={batch}>{batch}</option>)}</select>}
-            <label htmlFor="recordings" className="flex h-9 items-center gap-2 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs"><Checkbox id="recordings" checked={recordingsOnly} onCheckedChange={(value) => { if (isAdminRoute) setOffset(0); setRecordingsOnly(value === true) }} /><span className="cursor-pointer whitespace-nowrap">Has recording</span></label>
-          </div>
-
-          <div className="mt-3">
-            <MentorshipBookingsTable
-              bookings={visibleBookings}
-              onCancel={(booking) => setSessionToCancel({ bookingId: booking.id, mentor: booking.mentor, student: booking.student, slotStart: booking.slotStart, slotEnd: booking.slotEnd })}
-              loading={sessionsLoading || coursesLoading}
-              error={sessionsError}
-            />
-          </div>
-          <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground"><span>Showing {visibleBookings.length} bookings{course ? ` for ${course.name}` : ''}</span><span>{dateFilter}</span></div>
-          <div className="mt-3 flex justify-end gap-2"><Button variant="outline" size="sm" disabled={sessionsLoading || offset === 0} onClick={() => setOffset(Math.max(0, offset - pageLimit))}>Previous</Button><Button variant="outline" size="sm" disabled={sessionsLoading || apiSessions.length < pageLimit} onClick={() => setOffset(offset + pageLimit)}>Next</Button></div>
-        </CardContent>
-      </Card>
+      <MentorshipBookingsTable
+        bookings={bookings}
+        total={sessionsTotal ?? 0}
+        pageLimit={pageLimit}
+        onPageChange={setOffset}
+        courseName={course?.name}
+        organizationId={organizationId}
+        courseId={courseId}
+        search={bookingsSearch}
+        onSearchChange={setBookingsSearch}
+        dateFilter={dateFilter}
+        onDateFilterChange={setDateFilter}
+        from={dateRange.from}
+        to={dateRange.to}
+        isAdminRoute={isAdminRoute}
+        metrics={metrics}
+        mentors={mentors}
+        batches={batchData}
+        statusFilter={statusFilter}
+        onStatusFilterChange={setStatusFilter}
+        onResetPage={resetBookingsPage}
+        selectedBatchId={selectedBatchId}
+        onSelectedBatchChange={setSelectedBatchId}
+        selectedMentorId={selectedMentorId}
+        onSelectedMentorChange={setSelectedMentorId}
+        recordingsOnly={recordingsOnly}
+        onRecordingsOnlyChange={setRecordingsOnly}
+        onView={(booking) => setSessionToView(booking)}
+        onCancel={(booking) => { setCancelDialogVariant('default'); setSessionToCancel({ bookingId: booking.id, mentor: booking.mentor, student: booking.student, slotStart: booking.slotStart, slotEnd: booking.slotEnd }) }}
+        loading={sessionsLoading || coursesLoading}
+        error={sessionsError}
+      />
       <CancelMentorSessionDialog
         open={Boolean(sessionToCancel)}
         session={sessionToCancel}
+        variant={cancelDialogVariant}
         submitting={isCancelling}
         error={cancelError}
-        onOpenChange={(open) => { if (!open) setSessionToCancel(null) }}
+        onOpenChange={(open) => { if (!open) { setSessionToCancel(null); setCancelDialogVariant('default') } }}
         onConfirm={confirmCancellation}
+      />
+      <MentorSessionDetailsPanel
+        booking={sessionToView}
+        open={Boolean(sessionToView)}
+        onOpenChange={(open) => { if (!open) setSessionToView(null) }}
+        onCancel={(booking) => {
+          const session = booking.session
+          setCancelDialogVariant('session-panel')
+          setSessionToCancel({
+            bookingId: booking.id,
+            mentor: booking.mentor,
+            student: booking.student,
+            slotStart: booking.slotStart,
+            slotEnd: booking.slotEnd,
+            courseName: session.courseName,
+            batchName: session.batchName,
+            creditsLeft: session.creditsLeft,
+            creditsAssigned: session.creditsAssigned,
+          })
+          setSessionToView(null)
+        }}
       />
     </main>
   )

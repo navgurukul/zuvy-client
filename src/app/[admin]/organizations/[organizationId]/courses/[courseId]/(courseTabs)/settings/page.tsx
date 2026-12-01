@@ -48,6 +48,7 @@ const Page = ({ params }: { params: PageProps }) => {
         isChapterLocked: false,
         mentorshipEnabled: false,
         leaderboardEnabled: false,
+        viewMentorship: false,
     })
     const [isDeleteModalOpen, setDeleteModalOpen] = useState(false)
     const [isSaving, setIsSaving] = useState(false)
@@ -62,6 +63,7 @@ const Page = ({ params }: { params: PageProps }) => {
                 isChapterLocked: bootcampSettings.isChapterLocked,
                 mentorshipEnabled: bootcampSettings.mentorshipEnabled,
                 leaderboardEnabled: bootcampSettings.leaderboardEnabled,
+                viewMentorship: bootcampSettings.viewMentorship,
             })
         }
     }, [bootcampSettings])
@@ -98,6 +100,13 @@ const Page = ({ params }: { params: PageProps }) => {
         setLocalSettings((prev) => ({
             ...prev,
             leaderboardEnabled: !prev.leaderboardEnabled,
+        }))
+    }
+
+    const handleViewMentorshipToggle = () => {
+        setLocalSettings((prev) => ({
+            ...prev,
+            viewMentorship: !prev.viewMentorship,
         }))
     }
 
@@ -372,6 +381,31 @@ const Page = ({ params }: { params: PageProps }) => {
                                     />
                                 </div>
                             </div>
+                        </div>
+                    </div>
+                )}
+
+                {(isSuperAdmin || isAdmin) && (
+                    <div className="mt-4 pt-2 border-t border-border">
+                        <div className="flex items-center justify-between">
+                            <div>
+                                <h2 className="text-base font-medium text-foreground mb-1">
+                                    View Mentorship
+                                </h2>
+                                <p className="text-sm text-muted-foreground">
+                                    If enabled, learners can view mentorship for this course.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                role="switch"
+                                aria-checked={localSettings.viewMentorship}
+                                aria-label="View Mentorship"
+                                onClick={handleViewMentorshipToggle}
+                                className={`relative h-6 w-11 rounded-full p-0.5 transition-colors ${localSettings.viewMentorship ? 'bg-primary' : 'bg-gray-300'}`}
+                            >
+                                <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-md transition-transform ${localSettings.viewMentorship ? 'translate-x-full' : ''}`} />
+                            </button>
                         </div>
                     </div>
                 )}
