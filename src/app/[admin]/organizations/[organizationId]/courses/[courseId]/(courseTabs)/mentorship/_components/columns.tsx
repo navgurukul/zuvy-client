@@ -96,8 +96,9 @@ export function createMentorshipColumns(onCancel: (booking: MentorshipBooking) =
       id: 'actions',
       header: '',
       cell: ({ row }) => {
-        const canCancel = String(row.original.status).toLowerCase() === 'upcoming'
-        return <div className="flex items-center gap-1.5"><Button type="button" variant="outline" size="sm" className="h-7 border-[#e7e1da] bg-white px-3 text-[10px]">View</Button><Button type="button" variant="outline" size="sm" onClick={() => onCancel(row.original)} className="h-7 border-[#e7e1da] bg-white px-2 text-[10px] text-red-600">Cancel</Button></div>
+        // Only sessions that haven't happened can be cancelled (the dialog refunds the credit)
+        const canCancel = row.original.status === 'Upcoming'
+        return <div className="flex items-center gap-1.5"><Button type="button" variant="outline" size="sm" className="h-7 border-[#e7e1da] bg-white px-3 text-[10px]">View</Button>{canCancel && <Button type="button" variant="outline" size="sm" onClick={() => onCancel(row.original)} className="h-7 border-[#e7e1da] bg-white px-2 text-[10px] text-red-600">Cancel</Button>}</div>
       },
     },
   ]

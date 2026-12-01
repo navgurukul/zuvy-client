@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useParams, usePathname } from 'next/navigation'
+import { useParams } from 'next/navigation'
 import { CalendarDays, CheckCircle2, Clock3, Download, Mail, RefreshCw, Search, Star, Users, XCircle, AlertTriangle } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -97,33 +97,77 @@ function getLiveCardProps(session: LiveMentorSession) {
   return { tone, statusLabel, started, time, mentorJoined, studentJoined, initials }
 }
 
+/** "Joined 9:05 AM", or just "Joined" when the API has no valid joinedAt (formatting an Invalid Date throws) */
+function formatJoinedLabel(joinedAt?: string | null) {
+  const date = joinedAt ? new Date(joinedAt) : null
+  if (!date || Number.isNaN(date.getTime())) return 'Joined'
+  return `Joined ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(date)}`
+}
+
+/** Status tab -> lifecycleState accepted by /course-admin/mentor-sessions (MENTOR_SESSION_LIFECYCLE_STATES) */
+const LIFECYCLE_STATE_BY_STATUS: Record<string, string> = {
+  Upcoming: 'SCHEDULED',
+  Completed: 'COMPLETED',
+  Missed: 'MISSED',
+  Cancelled: 'CANCELLED',
+}
+
+const DATE_RANGE_DAYS: Record<string, number | undefined> = {
+  'Last 30 days': 30,
+  'Last 7 days': 7,
+  'All time': undefined,
+}
+
+const PAGE_SIZE = 100
+
 export default function MentorshipPage() {
   const { organizationId, courseId } = useParams<{ organizationId: string; courseId: string }>()
-  const pathname = usePathname()
-  const isAdminRoute = pathname.split('/')[1] === 'admin'
-  const { courses, loading: coursesLoading } = useBootcamps({ limit: 1000, searchTerm: '', offset: 0 })
+  // Every role filters on the server, scoped to this course (bootcampId); the endpoints
+  // allow non-admin roles as long as a course is given.
+  const { courses } = useBootcamps({ limit: 1000, searchTerm: '', offset: 0 })
   const course = courses.find((item) => String(item.id) === String(courseId))
-  const { batchData } = useBatchList(courseId, { enabled: isAdminRoute })
-  const { mentors } = useCourseMentors(organizationId, courseId, isAdminRoute)
-  const { metrics, error: metricsError } = useOrganizationMentorSessionMetrics(organizationId, courseId, isAdminRoute)
+  const { batchData } = useBatchList(courseId)
+  const { mentors } = useCourseMentors(organizationId, courseId)
   const [offset, setOffset] = useState(0)
   const [recordingsOnly, setRecordingsOnly] = useState(false)
   const [selectedBatchId, setSelectedBatchId] = useState('')
   const [selectedMentorId, setSelectedMentorId] = useState('')
   const [statusFilter, setStatusFilter] = useState('All')
-  const lifecycleStateFilter = isAdminRoute
-    ? ({ Upcoming: 'SCHEDULED', Completed: 'COMPLETED', Missed: 'NO_SHOW', Cancelled: 'CANCELLED' } as Record<string, string>)[statusFilter]
-    : undefined
-  const pageLimit = isAdminRoute && selectedMentorId ? 10 : 100
-  const { sessions: apiSessions, loading: sessionsLoading, error: sessionsError, refetchSessions } = useOrganizationMentorSessions(
+  const [query, setQuery] = useState('')
+  const [searchTerm, setSearchTerm] = useState('')
+  const [dateFilter, setDateFilter] = useState('Last 30 days')
+
+  // Search runs on the server, a moment after typing stops
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSearchTerm(query.trim())
+      setOffset(0)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [query])
+
+  // Fixed when the range is picked, so the query doesn't change on every render
+  const fromDate = useMemo(() => {
+    const days = DATE_RANGE_DAYS[dateFilter]
+    return days ? new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString() : undefined
+  }, [dateFilter])
+
+  const sessionFilters = useMemo(() => ({
+    bootcampId: courseId,
+    batchId: selectedBatchId || undefined,
+    mentorId: selectedMentorId || undefined,
+    hasRecording: recordingsOnly || undefined,
+    lifecycleState: LIFECYCLE_STATE_BY_STATUS[statusFilter],
+    from: fromDate,
+    search: searchTerm || undefined,
+  }), [courseId, selectedBatchId, selectedMentorId, recordingsOnly, statusFilter, fromDate, searchTerm])
+
+  const { metrics, error: metricsError } = useOrganizationMentorSessionMetrics(organizationId, courseId, true, fromDate)
+  const { sessions: apiSessions, total: sessionsTotal, loading: sessionsLoading, error: sessionsError, refetchSessions } = useOrganizationMentorSessions(
     organizationId,
-    pageLimit,
+    PAGE_SIZE,
     offset,
-    isAdminRoute ? courseId : undefined,
-    isAdminRoute ? selectedBatchId || undefined : undefined,
-    isAdminRoute && recordingsOnly ? true : undefined,
-    isAdminRoute ? selectedMentorId || undefined : undefined,
-    lifecycleStateFilter,
+    sessionFilters,
   )
   const { cancelBooking, isCancelling, error: cancelError } = useCancelMentorSlotBooking()
   const [sessionToCancel, setSessionToCancel] = useState<CancelSessionDetails | null>(null)
@@ -132,8 +176,8 @@ export default function MentorshipPage() {
     setSelectedMentorId('')
     setOffset(0)
   }, [courseId])
-  const courseSessions = useMemo(() => course ? apiSessions.filter((session) => session.courseName === course.name) : [], [apiSessions, course])
-  const bookings = useMemo(() => courseSessions.map(toBooking), [courseSessions])
+  const bookings = useMemo(() => apiSessions.map(toBooking), [apiSessions])
+  const hasNextPage = sessionsTotal !== null ? offset + PAGE_SIZE < sessionsTotal : apiSessions.length === PAGE_SIZE
 
   // Live Now — real API (orgId required, bootcampId scopes to this course)
   const { sessions: liveSessionsFromApi, total: liveTotalFromApi, needsAttentionCount: needsAttentionCountFromApi, loading: liveLoading, stale: liveStale, refetch: refetchLive } = useLiveMentorSessions(organizationId, courseId)
@@ -147,20 +191,7 @@ export default function MentorshipPage() {
     setLiveRefreshedAt('Updated just now')
   }
 
-  const [query, setQuery] = useState('')
-  const [batchFilter, setBatchFilter] = useState('All batches')
-  const [mentorFilter, setMentorFilter] = useState('All mentors')
-  const [dateFilter, setDateFilter] = useState('Last 30 days')
-  const { downloadCsv, downloading: exporting, error: exportError } = useDownloadMentorSessionsCsv(organizationId, courseId, lifecycleStateFilter)
-
-  const visibleBookings = useMemo(() => bookings.filter((booking) => {
-    const searchMatches = `${booking.mentor} ${booking.student} ${booking.mentorEmail} ${booking.studentEmail}`.toLowerCase().includes(query.toLowerCase())
-    return searchMatches
-      && (statusFilter === 'All' || booking.status === statusFilter)
-      && (batchFilter === 'All batches' || booking.batch === batchFilter)
-      && (isAdminRoute ? !selectedMentorId || booking.mentorId === selectedMentorId : mentorFilter === 'All mentors' || booking.mentor === mentorFilter)
-      && (!recordingsOnly || booking.recording)
-  }), [batchFilter, bookings, isAdminRoute, mentorFilter, query, recordingsOnly, selectedMentorId, statusFilter])
+  const { downloadCsv, downloading: exporting, error: exportError } = useDownloadMentorSessionsCsv(organizationId, sessionFilters)
 
   const copyLink = async (text: string) => {
     try { await navigator.clipboard.writeText(text) } catch { /* Clipboard may be unavailable in preview. */ }
@@ -187,12 +218,12 @@ export default function MentorshipPage() {
 
       <section aria-label="Mentorship overview" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {[
-          { label: 'Total bookings', value: isAdminRoute ? metrics?.totalSessions ?? '—' : '124', icon: CalendarDays, color: 'text-emerald-700' },
-          { label: 'Upcoming', value: isAdminRoute ? metrics?.scheduledSessions ?? '—' : '18', icon: Clock3, color: 'text-blue-600' },
-          { label: 'Completed', value: isAdminRoute ? metrics?.completedSessions ?? '—' : '86', icon: CheckCircle2, color: 'text-green-600' },
-          { label: 'No-shows', value: isAdminRoute ? (metrics ? metrics.studentNoShows + metrics.mentorNoShows : '—') : '9', icon: Users, color: 'text-red-500' },
-          { label: 'Cancelled', value: isAdminRoute ? metrics?.cancelledSessions ?? '—' : '11', icon: XCircle, color: 'text-slate-500' },
-          { label: 'Avg rating (from students)', value: isAdminRoute ? metrics?.averageStudentRating ?? '—' : '4.6', icon: Star, color: 'text-amber-500' },
+          { label: 'Total bookings', value: metrics?.totalSessions ?? '—', icon: CalendarDays, color: 'text-emerald-700' },
+          { label: 'Upcoming', value: metrics?.scheduledSessions ?? '—', icon: Clock3, color: 'text-blue-600' },
+          { label: 'Completed', value: metrics?.completedSessions ?? '—', icon: CheckCircle2, color: 'text-green-600' },
+          { label: 'No-shows', value: metrics ? metrics.studentNoShows + metrics.mentorNoShows : '—', icon: Users, color: 'text-red-500' },
+          { label: 'Cancelled', value: metrics?.cancelledSessions ?? '—', icon: XCircle, color: 'text-slate-500' },
+          { label: 'Avg rating (from students)', value: metrics?.averageStudentRating ?? '—', icon: Star, color: 'text-amber-500' },
         ].map(({ label, value, icon: Icon, color }) => (
           <Card key={label} className="shadow-none"><CardContent className="p-4">
             <Icon className={`mb-2 h-4 w-4 ${color}`} />
@@ -201,7 +232,7 @@ export default function MentorshipPage() {
           </CardContent></Card>
         ))}
       </section>
-      {isAdminRoute && metricsError && <p role="alert" className="text-xs text-red-600">{metricsError}</p>}
+      {metricsError && <p role="alert" className="text-xs text-red-600">{metricsError}</p>}
 
       {/* ── Live Now ── */}
       <Card className="shadow-none">
@@ -274,9 +305,7 @@ export default function MentorshipPage() {
                               <span className="ml-1 font-normal text-slate-400">· {role}</span>
                             </p>
                             <p className={`text-[10px] leading-tight ${joined ? 'text-slate-400' : role === 'Mentor' ? 'font-medium text-red-500' : 'font-medium text-amber-500'}`}>
-                              {joined
-                                ? `Joined ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(person.joinedAt ?? ''))}`
-                                : 'Not joined yet'}
+                              {joined ? formatJoinedLabel(person.joinedAt) : 'Not joined yet'}
                             </p>
                           </div>
                         </div>
@@ -327,13 +356,13 @@ export default function MentorshipPage() {
             <div><h2 className="font-semibold text-lg text-base">Bookings</h2><p className="mt-0.5 text-xs text-muted-foreground">Browse mentorship sessions and attendance.</p></div>
             <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter bookings by status">
               {[{ label: 'All', value: 'All' }, { label: 'Upcoming', value: 'Upcoming' }, { label: 'Completed', value: 'Completed' }, { label: 'No-shows', value: 'Missed' }, { label: 'Cancelled', value: 'Cancelled' }].map(({ label, value }) => {
-                const count = isAdminRoute && metrics
+                const count = metrics
                   ? value === 'All' ? metrics.totalSessions
                     : value === 'Upcoming' ? metrics.scheduledSessions
                       : value === 'Completed' ? metrics.completedSessions
                         : value === 'Missed' ? metrics.studentNoShows + metrics.mentorNoShows
                           : metrics.cancelledSessions
-                  : value === 'All' ? bookings.length : bookings.filter((booking) => booking.status === value).length
+                  : ''
                 return <Button key={value} size="sm" variant={statusFilter === value ? 'default' : 'outline'} className="h-7 rounded-full px-3 text-[11px]" onClick={() => { setOffset(0); setStatusFilter(value) }}>{label} <span className="ml-1 opacity-75">{count}</span></Button>
               })}
             </div>
@@ -341,22 +370,22 @@ export default function MentorshipPage() {
 
           <div className="mt-3 grid gap-2 lg:grid-cols-[minmax(240px,1fr)_140px_150px_140px_145px]">
             <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search student or mentor" className="mt-0 h-9 border-[#e7e1da] bg-[#fbfaf8] pl-9 text-xs" /></div>
-            <label className="flex h-9 items-center gap-2 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs"><CalendarDays className="h-3.5 w-3.5 text-slate-600"/><select aria-label="Date range" className="min-w-0 appearance-none bg-transparent outline-none" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)}><option>Last 30 days</option><option>Last 7 days</option><option>All time</option></select></label>
-            {isAdminRoute ? <select aria-label="Filter mentor" className="h-9 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs" value={selectedMentorId} onChange={(event) => { setOffset(0); setSelectedMentorId(event.target.value) }}><option value="">All mentors</option>{mentors.map((mentor) => <option key={mentor.id} value={String(mentor.id)}>{mentor.name}</option>)}</select> : <select aria-label="Filter mentor" className="h-9 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs" value={mentorFilter} onChange={(event) => setMentorFilter(event.target.value)}><option>All mentors</option>{Array.from(new Set(bookings.map((booking) => booking.mentor))).map((mentor) => <option key={mentor}>{mentor}</option>)}</select>}
-            {isAdminRoute ? <select aria-label="Filter batch" className="h-9 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs" value={selectedBatchId} onChange={(event) => { setOffset(0); setSelectedBatchId(event.target.value) }}><option value="">All batches</option>{batchData.map((batch) => <option key={batch.id} value={String(batch.id)}>{batch.name}</option>)}</select> : <select aria-label="Filter batch" className="h-9 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs" value={batchFilter} onChange={(event) => setBatchFilter(event.target.value)}><option>All batches</option>{Array.from(new Set(bookings.map((booking) => booking.batch).filter((batch) => batch !== '—'))).map((batch) => <option key={batch}>{batch}</option>)}</select>}
-            <label htmlFor="recordings" className="flex h-9 items-center gap-2 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs"><Checkbox id="recordings" checked={recordingsOnly} onCheckedChange={(value) => { if (isAdminRoute) setOffset(0); setRecordingsOnly(value === true) }} /><span className="cursor-pointer whitespace-nowrap">Has recording</span></label>
+            <label className="flex h-9 items-center gap-2 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs"><CalendarDays className="h-3.5 w-3.5 text-slate-600"/><select aria-label="Date range" className="min-w-0 appearance-none bg-transparent outline-none" value={dateFilter} onChange={(event) => { setOffset(0); setDateFilter(event.target.value) }}><option>Last 30 days</option><option>Last 7 days</option><option>All time</option></select></label>
+            <select aria-label="Filter mentor" className="h-9 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs" value={selectedMentorId} onChange={(event) => { setOffset(0); setSelectedMentorId(event.target.value) }}><option value="">All mentors</option>{mentors.map((mentor) => <option key={mentor.id} value={String(mentor.id)}>{mentor.name}</option>)}</select>
+            <select aria-label="Filter batch" className="h-9 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs" value={selectedBatchId} onChange={(event) => { setOffset(0); setSelectedBatchId(event.target.value) }}><option value="">All batches</option>{batchData.map((batch) => <option key={batch.id} value={String(batch.id)}>{batch.name}</option>)}</select>
+            <label htmlFor="recordings" className="flex h-9 items-center gap-2 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs"><Checkbox id="recordings" checked={recordingsOnly} onCheckedChange={(value) => { setOffset(0); setRecordingsOnly(value === true) }} /><span className="cursor-pointer whitespace-nowrap">Has recording</span></label>
           </div>
 
           <div className="mt-3">
             <MentorshipBookingsTable
-              bookings={visibleBookings}
+              bookings={bookings}
               onCancel={(booking) => setSessionToCancel({ bookingId: booking.id, mentor: booking.mentor, student: booking.student, slotStart: booking.slotStart, slotEnd: booking.slotEnd })}
-              loading={sessionsLoading || coursesLoading}
+              loading={sessionsLoading}
               error={sessionsError}
             />
           </div>
-          <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground"><span>Showing {visibleBookings.length} bookings{course ? ` for ${course.name}` : ''}</span><span>{dateFilter}</span></div>
-          <div className="mt-3 flex justify-end gap-2"><Button variant="outline" size="sm" disabled={sessionsLoading || offset === 0} onClick={() => setOffset(Math.max(0, offset - pageLimit))}>Previous</Button><Button variant="outline" size="sm" disabled={sessionsLoading || apiSessions.length < pageLimit} onClick={() => setOffset(offset + pageLimit)}>Next</Button></div>
+          <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground"><span>Showing {bookings.length}{sessionsTotal !== null ? ` of ${sessionsTotal}` : ''} bookings{course ? ` for ${course.name}` : ''}</span><span>{dateFilter}</span></div>
+          <div className="mt-3 flex justify-end gap-2"><Button variant="outline" size="sm" disabled={sessionsLoading || offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Previous</Button><Button variant="outline" size="sm" disabled={sessionsLoading || !hasNextPage} onClick={() => setOffset(offset + PAGE_SIZE)}>Next</Button></div>
         </CardContent>
       </Card>
       <CancelMentorSessionDialog

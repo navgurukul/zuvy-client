@@ -463,7 +463,13 @@ export default function OrganizationMentorshipPage() {
                               </div>
                               <p className={`text-[10px] leading-tight ${joined ? 'text-slate-400' : role === 'Mentor' ? 'font-medium text-red-500' : 'font-medium text-amber-500'}`}>
                                 {joined
-                                  ? `Joined ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(person.joinedAt ?? ''))}`
+                                  ? (() => {
+                                      // No valid joinedAt -> plain "Joined" (formatting an Invalid Date throws)
+                                      const joinedDate = person.joinedAt ? new Date(person.joinedAt) : null
+                                      return joinedDate && !Number.isNaN(joinedDate.getTime())
+                                        ? `Joined ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(joinedDate)}`
+                                        : 'Joined'
+                                    })()
                                   : 'Not joined yet'}
                               </p>
                             </div>

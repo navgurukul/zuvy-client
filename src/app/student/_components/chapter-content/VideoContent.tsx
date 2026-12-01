@@ -175,7 +175,10 @@ const VideoContent: React.FC<VideoContentProps> = ({
     const handlePlay = useCallback(() => {
         hasStartedRef.current = true
         setNeedsManualPlay(false)
-    }, [])
+        // Playback really started: any pause/end from here on is the student's
+        // (native controls on a completed video), so the watchdog must not undo it.
+        stopPlaybackWatchdog()
+    }, [stopPlaybackWatchdog])
 
     // Custom fullscreen: the embed's own fullscreen button only exists inside
     // its control bar, which stays hidden (no seeking) until completion. So we

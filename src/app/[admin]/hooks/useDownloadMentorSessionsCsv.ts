@@ -2,24 +2,34 @@
 
 import { useCallback, useState } from 'react'
 import { api } from '@/utils/axios.config'
-import type { OrganizationMentorSession } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
+import {
+  buildMentorSessionParams,
+  type MentorSessionFilters,
+  type OrganizationMentorSession,
+} from '@/app/[admin]/hooks/useOrganizationMentorSessions'
 
 type ExportResponse = {
   data?: OrganizationMentorSession[]
 }
 
-const csvDate = (value?: string | null, withTime = false) => {
-  if (!value) return ''
+// Local time, like the bookings table (not UTC), so a 9:00 AM session exports as 09:00
+const pad = (value: number) => String(value).padStart(2, '0')
+const toLocalDate = (value?: string | null) => {
+  if (!value) return null
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  const iso = date.toISOString()
-  return withTime ? `${iso.slice(0, 10)} ${iso.slice(11, 16)}` : iso.slice(0, 10)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+const csvDate = (value?: string | null, withTime = false) => {
+  const date = toLocalDate(value)
+  if (!date) return ''
+  const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  return withTime ? `${day} ${csvTime(value)}` : day
 }
 
 const csvTime = (value?: string | null) => {
-  if (!value) return ''
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(11, 16)
+  const date = toLocalDate(value)
+  return date ? `${pad(date.getHours())}:${pad(date.getMinutes())}` : ''
 }
 
 const getStatus = (session: OrganizationMentorSession) => {
@@ -88,13 +98,14 @@ const saveFile = (file: Blob, filename: string) => {
   URL.revokeObjectURL(url)
 }
 
+/** Exports the bookings matching the page's current filters (everything except paging) */
 export function useDownloadMentorSessionsCsv(
   orgId?: string | number,
-  bootcampId?: string | number,
-  lifecycleState?: string,
+  filters: MentorSessionFilters = {},
 ) {
   const [downloading, setDownloading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, search } = filters
 
   const downloadCsv = useCallback(async () => {
     if (!orgId || !bootcampId) {
@@ -105,8 +116,8 @@ export function useDownloadMentorSessionsCsv(
     setDownloading(true)
     setError(null)
     try {
-      const response = await api.get<Blob>('http://localhost:5000/course-admin/mentor-sessions/export', {
-        params: { orgId, bootcampId, ...(lifecycleState ? { lifecycleState } : {}) },
+      const response = await api.get<Blob>('/course-admin/mentor-sessions/export', {
+        params: buildMentorSessionParams(orgId, { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, search }),
         responseType: 'blob',
       })
       let file = response.data
@@ -129,7 +140,7 @@ export function useDownloadMentorSessionsCsv(
     } finally {
       setDownloading(false)
     }
-  }, [orgId, bootcampId, lifecycleState])
+  }, [orgId, bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, search])
 
   return { downloadCsv, downloading, error }
 }
