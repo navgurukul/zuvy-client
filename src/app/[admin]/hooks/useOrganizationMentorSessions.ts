@@ -1,0 +1,119 @@
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import { api } from '@/utils/axios.config'
+
+export interface OrganizationMentorSession {
+  bookingId: number
+  courseName: string
+  batchName: string | null
+  mentor: { id: number; name: string; email: string }
+  student: { id: number; name: string; email: string }
+  slotStart: string
+  slotEnd: string
+  status: string
+  lifecycleState: string
+  creditsAssigned: number
+  creditsUsed: number
+  creditsLeft: number
+  attendanceStatus: string
+  mentorRating?: number | null
+  studentRating?: number | null
+  studentAttendance?: { status?: string; joinedAt?: string | null; leftAt?: string | null; lateByMinutes?: number | null }
+  mentorAttendance?: { status?: string; joinedAt?: string | null; leftAt?: string | null; lateByMinutes?: number | null }
+  recordingUrl?: string | null
+  recordingStatus?: string | null
+  bookedAt?: string | null
+  cancelledAt?: string | null
+  completedAt?: string | null
+  cancelledBy?: string | null
+  cancellationReason?: string | null
+  joinedAt?: string | null
+  leftAt?: string | null
+}
+
+/**
+ * Filters shared by GET /course-admin/mentor-sessions, /metrics and /export
+ * (AdminMentorSessionsFilterDto). Non-admin roles must always pass bootcampId.
+ */
+export interface MentorSessionFilters {
+  bootcampId?: string | number
+  batchId?: string | number
+  mentorId?: string | number
+  hasRecording?: boolean
+  /** SCHEDULED | IN_PROGRESS | COMPLETED | MISSED | CANCELLED | RESCHEDULE_PENDING */
+  lifecycleState?: string
+  /** Slot start lower bound, ISO 8601 */
+  from?: string
+  /** Student or mentor name/email */
+  search?: string
+}
+
+/** Query params for the course-admin mentor-session endpoints; unset filters are left out */
+export const buildMentorSessionParams = (orgId: string | number, filters: MentorSessionFilters) => ({
+  orgId,
+  ...(filters.bootcampId ? { bootcampId: filters.bootcampId } : {}),
+  ...(filters.batchId ? { batchId: filters.batchId } : {}),
+  ...(filters.mentorId ? { mentorId: filters.mentorId } : {}),
+  ...(filters.hasRecording ? { hasRecording: true } : {}),
+  ...(filters.lifecycleState ? { lifecycleState: filters.lifecycleState } : {}),
+  ...(filters.from ? { from: filters.from } : {}),
+  ...(filters.search?.trim() ? { search: filters.search.trim() } : {}),
+})
+
+type MentorSessionsResponse = {
+  status?: string
+  data?: OrganizationMentorSession[]
+  total?: number
+  totalCount?: number
+  totalPages?: number
+}
+
+export function useOrganizationMentorSessions(
+  orgId?: string | number,
+  limit = 100,
+  offset = 0,
+  filters: MentorSessionFilters = {},
+) {
+  const [sessions, setSessions] = useState<OrganizationMentorSession[]>([])
+  const [total, setTotal] = useState<number | null>(null)
+  const [loading, setLoading] = useState(Boolean(orgId))
+  const [error, setError] = useState<string | null>(null)
+
+  const { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, search } = filters
+
+  const fetchSessions = useCallback(async () => {
+    if (!orgId) {
+      setSessions([])
+      setTotal(null)
+      setLoading(false)
+      return
+    }
+
+    setLoading(true)
+    setError(null)
+    try {
+      const response = await api.get<MentorSessionsResponse>('/course-admin/mentor-sessions', {
+        params: {
+          ...buildMentorSessionParams(orgId, { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, search }),
+          limit,
+          offset,
+        },
+      })
+      const rows = Array.isArray(response.data?.data) ? response.data.data : []
+      setSessions(rows)
+      setTotal(response.data.total ?? response.data.totalCount ?? null)
+    } catch (requestError) {
+      const message = (requestError as { response?: { data?: { message?: string } } })?.response?.data?.message
+      setError(message || 'Unable to load mentorship sessions.')
+      setSessions([])
+      setTotal(null)
+    } finally {
+      setLoading(false)
+    }
+  }, [orgId, limit, offset, bootcampId, batchId, hasRecording, mentorId, lifecycleState, from, search])
+
+  useEffect(() => { void fetchSessions() }, [fetchSessions])
+
+  return { sessions, total, loading, error, refetchSessions: fetchSessions }
+}
