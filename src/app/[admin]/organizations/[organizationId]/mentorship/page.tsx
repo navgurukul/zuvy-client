@@ -2,9 +2,9 @@
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
+import { useParams, usePathname, useRouter } from 'next/navigation'
 import { CalendarDays, CheckCircle2, Download, AlertTriangle, UserRoundX, Video, CircleDot, ChevronDown, RefreshCw, Mail, VideoOff } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useParams, usePathname } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { useOrganizationMentorSessions } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
 import type { OrganizationMentorSession } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
@@ -64,9 +64,42 @@ const toneCardClass: Record<string, string> = {
   blue: 'border-border',
 }
 
+function OrgMentorshipPageSkeleton() {
+  return (
+    <main aria-label="Loading mentorship" className="min-h-full space-y-5 px-4 py-6 text-left sm:px-6 lg:px-8">
+      {/* Header: title left, button right */}
+      <section className="flex items-start justify-between gap-4">
+        <div className="space-y-2">
+          <Skeleton className="h-7 w-40" />
+          <Skeleton className="h-4 w-72 max-w-full" />
+        </div>
+        <Skeleton className="h-9 w-32 shrink-0" />
+      </section>
+
+      {/* 3 large stat-card blocks */}
+      <section className="grid grid-cols-3 gap-4">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <Skeleton key={i} className="h-28 w-full rounded-xl" />
+        ))}
+      </section>
+
+      {/* Filter pill */}
+      <Skeleton className="h-9 w-64 rounded-full" />
+
+      {/* 3 table rows */}
+      <div className="space-y-3">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <Skeleton key={i} className="h-14 w-full rounded-lg" />
+        ))}
+      </div>
+    </main>
+  )
+}
+
 export default function OrganizationMentorshipPage() {
   const { organizationId } = useParams<{ organizationId: string }>()
   const pathname = usePathname()
+  const router = useRouter()
   const role = pathname.split('/')[1] || 'admin'
   const courseBookingsHref = `/${role}/organizations/${organizationId}/courses/1120/mentorship`
   const [selectedCourse, setSelectedCourse] = useState('All courses')
@@ -265,11 +298,13 @@ export default function OrganizationMentorshipPage() {
 
   const visibleLiveSessions = useMemo(() => selectedCourse === 'All courses' ? liveSessions : liveSessions.filter((session) => session.bootcampName === selectedCourse), [liveSessions, selectedCourse])
 
-  const downloadCsv = () => {
-    const csvRows = tableSessions.map((row) => [row.courseName, formatSessionTime(row.slotStart, row.slotEnd), getSessionStatus(row), row.mentor?.name, row.student?.name, row.creditsLeft, getAttendanceLabel(row)])
-    const csv = [['Course', 'Time', 'Status', 'Mentor', 'Student', 'Credits left', 'Attendance'], ...csvRows].map((line) => line.map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(',')).join('\r\n')
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-    const link = document.createElement('a'); link.href = url; link.download = `mentorship-${organizationId}.csv`; link.click(); URL.revokeObjectURL(url)
+  // First-load skeleton — show until the first batch of sessions arrives
+  if (loading && apiSessions.length === 0) return <OrgMentorshipPageSkeleton />
+
+  const goToExportPage = () => {
+    const params = new URLSearchParams()
+    if (selectedCourse !== 'All courses') params.set('course', selectedCourse)
+    router.push(`/${role}/organizations/${organizationId}/mentorship/export?${params.toString()}`)
   }
 
   const copyLink = async (text: string) => {
@@ -284,7 +319,7 @@ export default function OrganizationMentorshipPage() {
           <label className="relative flex h-9 items-center gap-2 rounded-md border border-border bg-background px-3 text-xs text-foreground">
             <CalendarDays className="h-4 w-4"/><select aria-label="Choose date" value={selectedDate} onChange={(event) => setSelectedDate(event.target.value)} className="appearance-none bg-transparent pr-4 outline-none"><option>Today, 23 Oct</option><option>Yesterday, 22 Oct</option><option>21 Oct</option></select><ChevronDown className="pointer-events-none absolute right-2 h-3 w-3"/>
           </label>
-          <Button variant="outline" size="sm" className="h-9 text-xs" onClick={downloadCsv}><Download className="mr-2 h-4 w-4"/>Download CSV</Button>
+          <Button variant="outline" size="sm" className="h-9 text-xs" onClick={goToExportPage}><Download className="mr-2 h-4 w-4"/>Download CSV</Button>
         </div>
       </header>
 
