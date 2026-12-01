@@ -206,7 +206,7 @@ export default function MentorshipPage() {
     : undefined
   const { sessions: apiSessions, total: sessionsTotal, loading: sessionsLoading, error: sessionsError, refetchSessions } = useOrganizationMentorSessions(
     organizationId,
-    pageLimit,
+    PAGE_SIZE,
     offset,
     isAdminRoute ? courseId : undefined,
     isAdminRoute ? selectedBatchId || undefined : undefined,
@@ -233,8 +233,8 @@ export default function MentorshipPage() {
     setSelectedMentorId('')
     resetBookingsPage()
   }, [courseId])
-  const courseSessions = useMemo(() => course ? apiSessions.filter((session) => session.courseName === course.name) : [], [apiSessions, course])
-  const bookings = useMemo(() => courseSessions.map(toBooking), [courseSessions])
+  const bookings = useMemo(() => apiSessions.map(toBooking), [apiSessions])
+  const hasNextPage = sessionsTotal !== null ? offset + PAGE_SIZE < sessionsTotal : apiSessions.length === PAGE_SIZE
 
   // Live Now — real API (orgId required, bootcampId scopes to this course)
   const { sessions: liveSessions, total: liveTotal, needsAttentionCount, loading: liveLoadingFinal, stale: liveStaleFinal, refetch: refetchLive } = useCourseLiveMentorSessions(organizationId, courseId)
@@ -326,19 +326,19 @@ export default function MentorshipPage() {
       <section className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
           <h1 className="text-xl font-semibold text-foreground">Mentorship</h1>
-          <p className="mt-1 text-sm text-muted-foreground">See who booked, what's live right now, and every session recording for this course.</p>
+          <p className="mt-1 text-sm text-muted-foreground">See who booked, what&apos;s live right now, and every session recording for this course.</p>
         </div>
         <Button variant="outline" size="sm" onClick={goToExportPage}><Download className="mr-2 h-4 w-4" />Download CSV</Button>
       </section>
 
       <section aria-label="Mentorship overview" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {[
-          { label: 'Total bookings', value: isAdminRoute ? metrics?.totalSessions ?? '—' : '124', icon: CalendarDays, color: 'text-emerald-700' },
-          { label: 'Upcoming', value: isAdminRoute ? metrics?.scheduledSessions ?? '—' : '18', icon: Clock3, color: 'text-blue-600' },
-          { label: 'Completed', value: isAdminRoute ? metrics?.completedSessions ?? '—' : '86', icon: CheckCircle2, color: 'text-green-600' },
-          { label: 'No-shows', value: isAdminRoute ? (metrics ? metrics.studentNoShows + metrics.mentorNoShows : '—') : '9', icon: Users, color: 'text-red-500' },
-          { label: 'Cancelled', value: isAdminRoute ? metrics?.cancelledSessions ?? '—' : '11', icon: XCircle, color: 'text-slate-500' },
-          { label: 'Avg rating (from students)', value: isAdminRoute ? metrics?.averageStudentRating ?? '—' : '4.6', icon: Star, color: 'text-amber-500' },
+          { label: 'Total bookings', value: metrics?.totalSessions ?? '—', icon: CalendarDays, color: 'text-emerald-700' },
+          { label: 'Upcoming', value: metrics?.scheduledSessions ?? '—', icon: Clock3, color: 'text-blue-600' },
+          { label: 'Completed', value: metrics?.completedSessions ?? '—', icon: CheckCircle2, color: 'text-green-600' },
+          { label: 'No-shows', value: metrics ? metrics.studentNoShows + metrics.mentorNoShows : '—', icon: Users, color: 'text-red-500' },
+          { label: 'Cancelled', value: metrics?.cancelledSessions ?? '—', icon: XCircle, color: 'text-slate-500' },
+          { label: 'Avg rating (from students)', value: metrics?.averageStudentRating ?? '—', icon: Star, color: 'text-amber-500' },
         ].map(({ label, value, icon: Icon, color }) => (
           <Card key={label} className="shadow-none"><CardContent className="p-4">
             <Icon className={`mb-2 h-4 w-4 ${color}`} />
@@ -347,7 +347,7 @@ export default function MentorshipPage() {
           </CardContent></Card>
         ))}
       </section>
-      {isAdminRoute && metricsError && <p role="alert" className="text-xs text-red-600">{metricsError}</p>}
+      {metricsError && <p role="alert" className="text-xs text-red-600">{metricsError}</p>}
 
       {/* ── Live Now ── */}
       <Card className="shadow-none">

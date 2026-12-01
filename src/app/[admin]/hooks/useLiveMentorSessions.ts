@@ -1,7 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import axios from 'axios'
+import { api } from '@/utils/axios.config'
+
+// ─── Types ────────────────────────────────────────────────────────────────────
 
 export interface LiveSessionParticipant {
   id: string
@@ -19,7 +21,10 @@ export interface LiveMentorSession {
   slotEnd: string
   phase: string
   lifecycleState: string
+  /** Participant join link */
   meetingLink: string | null
+  /** Host/admin join link (Zoom ZAK token) */
+  hostMeetingLink: string | null
   mentor: LiveSessionParticipant
   student: LiveSessionParticipant
   needsAttention: boolean
@@ -33,32 +38,22 @@ interface LiveSessionsResponse {
   sessions: LiveMentorSession[]
 }
 
-async function fetchLive(orgId: number, bootcampId?: number): Promise<LiveSessionsResponse> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null
-  const params: Record<string, number> = { orgId }
-  if (bootcampId) params.bootcampId = bootcampId
+// ─── Hook ─────────────────────────────────────────────────────────────────────
 
-  const response = await axios.get<LiveSessionsResponse>(
-    '/admin/mentor-sessions/live',
-    {
-      params,
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    }
-  )
-  return response.data
-}
-
-export function useLiveMentorSessions(orgId?: string | number, bootcampId?: string | number) {
-  const [sessions, setSessions] = useState<LiveMentorSession[]>([])
-  const [total, setTotal] = useState(0)
+export function useLiveMentorSessions(
+  orgId?: string | number,
+  bootcampId?: string | number,
+) {
+  const [sessions, setSessions]                     = useState<LiveMentorSession[]>([])
+  const [attentionSessions, setAttentionSessions]   = useState<LiveMentorSession[]>([])
+  const [total, setTotal]                           = useState(0)
   const [needsAttentionCount, setNeedsAttentionCount] = useState(0)
-  const [serverTime, setServerTime] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
-  // stale = last refresh failed, showing old data with a warning
-  const [stale, setStale] = useState(false)
-  const [tick, setTick] = useState(0)
+  const [serverTime, setServerTime]                 = useState<string | null>(null)
+  const [loading, setLoading]                       = useState(false)
+  const [stale, setStale]                           = useState(false)
+  const [tick, setTick]                             = useState(0)
 
-  const orgNum = orgId ? Number(orgId) : undefined
+  const orgNum  = orgId      ? Number(orgId)      : undefined
   const bootNum = bootcampId ? Number(bootcampId) : undefined
 
   useEffect(() => {
@@ -67,19 +62,25 @@ export function useLiveMentorSessions(orgId?: string | number, bootcampId?: stri
     let cancelled = false
     setLoading(true)
 
-    fetchLive(orgNum, bootNum)
-      .then((data) => {
+    const params: Record<string, number> = { orgId: orgNum }
+    if (bootNum) params.bootcampId = bootNum
+    // NOTE: do NOT send summary=true — we need the full sessions array
+
+    api.get<LiveSessionsResponse>('/admin/mentor-sessions/live', { params })
+      .then((res) => {
         if (cancelled) return
-        setSessions(Array.isArray(data.sessions) ? data.sessions : [])
-        setTotal(data.total ?? 0)
-        setNeedsAttentionCount(data.needsAttentionCount ?? 0)
-        setServerTime(data.serverTime ?? null)
-        setStale(false) // fresh data — clear warning
+        const all = Array.isArray(res.data.sessions) ? res.data.sessions : []
+        setSessions(all)
+        // Attention cards: only sessions where needsAttention === true
+        setAttentionSessions(all.filter((s) => s.needsAttention))
+        setTotal(res.data.total ?? 0)
+        setNeedsAttentionCount(res.data.needsAttentionCount ?? 0)
+        setServerTime(res.data.serverTime ?? null)
+        setStale(false)
       })
       .catch(() => {
         if (cancelled) return
-        // keep existing sessions, just mark as stale
-        setStale(true)
+        setStale(true)  // keep existing data, show stale warning
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -88,8 +89,16 @@ export function useLiveMentorSessions(orgId?: string | number, bootcampId?: stri
     return () => { cancelled = true }
   }, [orgNum, bootNum, tick])
 
-  // Manual refresh only — call refetch() from the Refresh button
   const refetch = () => setTick((t) => t + 1)
 
-  return { sessions, total, needsAttentionCount, serverTime, loading, stale, refetch }
+  return {
+    sessions,            // all live sessions
+    attentionSessions,   // pre-filtered: needsAttention === true only
+    total,
+    needsAttentionCount,
+    serverTime,
+    loading,
+    stale,
+    refetch,
+  }
 }

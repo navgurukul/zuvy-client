@@ -97,14 +97,11 @@ export default function MentorshipExportPage() {
     organizationId,
     5,
     0,
-    isAdminRoute ? courseId : undefined,
-    isAdminRoute ? selectedBatchId || undefined : undefined,
-    undefined,
-    isAdminRoute ? selectedMentorId || undefined : undefined,
-    lifecycleStateFilter,
-    undefined,
-    dateFrom || undefined,
-    dateTo || undefined,
+    {
+      batchId: isAdminRoute ? selectedBatchId || undefined : undefined,
+      mentorId: isAdminRoute ? selectedMentorId || undefined : undefined,
+      lifecycleState: lifecycleStateFilter,
+    },
   )
 
   const previewSessions = useMemo(
@@ -117,8 +114,7 @@ export default function MentorshipExportPage() {
 
   const { downloadCsv, downloading, error } = useDownloadMentorSessionsCsv(
     organizationId,
-    courseId,
-    lifecycleStateFilter,
+    { lifecycleState: lifecycleStateFilter },
   )
 
   // Filter chips for the dialog
