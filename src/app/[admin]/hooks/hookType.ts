@@ -189,6 +189,7 @@ export interface BootcampSettingsData {
   isChapterLocked: boolean;
   mentorshipEnabled: boolean;
   leaderboardEnabled: boolean;
+  viewMentorship: boolean;
 }
 
 export interface UseBootcampSettingsReturn {

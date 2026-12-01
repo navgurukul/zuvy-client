@@ -2,12 +2,12 @@
 
 import { useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useParams, usePathname, useRouter } from 'next/navigation'
 import {
   CalendarDays, CheckCircle2, Download, AlertTriangle,
-  UserRoundX, Video, CircleDot, ChevronDown, RefreshCw, Mail, ChevronRight,
+  UserRoundX, Video, CircleDot, ChevronDown, RefreshCw, Mail, VideoOff, ChevronRight,
 } from 'lucide-react'
-import { useParams, usePathname } from 'next/navigation'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { useAdminMentorOverview } from '@/app/[admin]/hooks/useAdminMentorOverview'
 import type { OverviewCourse } from '@/app/[admin]/hooks/useAdminMentorOverview'
@@ -146,10 +146,42 @@ function getLiveCardProps(session: LiveMentorSession) {
 }
 
 const toneCardClass: Record<string, string> = {
-  red:   'border-red-300 ring-2 ring-red-100',
-  amber: 'border-amber-300 ring-2 ring-amber-100',
-  green: 'border-slate-200',
-  blue:  'border-slate-200',
+  red: 'border-red-300 ring-2 ring-red-100 dark:ring-red-900/40',
+  amber: 'border-amber-300 ring-2 ring-amber-100 dark:ring-amber-900/40',
+  green: 'border-border',
+  blue: 'border-border',
+}
+
+function OrgMentorshipPageSkeleton() {
+  return (
+    <main aria-label="Loading mentorship" className="min-h-full space-y-5 px-4 py-6 text-left sm:px-6 lg:px-8">
+      {/* Header: title left, button right */}
+      <section className="flex items-start justify-between gap-4">
+        <div className="space-y-2">
+          <Skeleton className="h-7 w-40" />
+          <Skeleton className="h-4 w-72 max-w-full" />
+        </div>
+        <Skeleton className="h-9 w-32 shrink-0" />
+      </section>
+
+      {/* 3 large stat-card blocks */}
+      <section className="grid grid-cols-3 gap-4">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <Skeleton key={i} className="h-28 w-full rounded-xl" />
+        ))}
+      </section>
+
+      {/* Filter pill */}
+      <Skeleton className="h-9 w-64 rounded-full" />
+
+      {/* 3 table rows */}
+      <div className="space-y-3">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <Skeleton key={i} className="h-14 w-full rounded-lg" />
+        ))}
+      </div>
+    </main>
+  )
 }
 
 async function copyText(text: string) {
@@ -419,9 +451,39 @@ export default function OrganizationMentorshipPage() {
             </div>
           )}
 
-          {liveLoading && (
-            <p className="py-6 text-center text-sm text-slate-500">Loading live sessions…</p>
-          )}
+        {liveLoading && (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="rounded-lg border border-border bg-card p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <Skeleton className="h-3.5 w-24" />
+                  <Skeleton className="h-3 w-16" />
+                </div>
+                <Skeleton className="h-3 w-40" />
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center gap-1.5">
+                    <Skeleton className="h-5 w-5 rounded-full shrink-0" />
+                    <div className="space-y-1 flex-1">
+                      <Skeleton className="h-3 w-28" />
+                      <Skeleton className="h-2.5 w-20" />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Skeleton className="h-5 w-5 rounded-full shrink-0" />
+                    <div className="space-y-1 flex-1">
+                      <Skeleton className="h-3 w-28" />
+                      <Skeleton className="h-2.5 w-20" />
+                    </div>
+                  </div>
+                </div>
+                <div className="flex gap-1.5 pt-1">
+                  <Skeleton className="h-7 w-24 rounded-md" />
+                  <Skeleton className="h-7 w-16 rounded-md" />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
           {!liveLoading && displayedLive.length === 0 && (
             <p className="py-6 text-center text-sm text-slate-500">
@@ -486,7 +548,12 @@ export default function OrganizationMentorshipPage() {
                         >
                           Join session
                         </Button>
-                        <Button size="sm" variant="outline" className="h-7 bg-white px-2.5 text-xs">Details</Button>
+                        {/* Opens the session's full details on its course Mentorship page */}
+                        <Button asChild size="sm" variant="outline" className="h-7 bg-white px-2.5 text-xs">
+                          <Link href={`/${role}/organizations/${orgId}/courses/${session.bootcampId}/mentorship?session=${session.bookingId}`}>
+                            Details
+                          </Link>
+                        </Button>
                       </div>
 
                       {(!mentorJoined || !studentJoined) && (

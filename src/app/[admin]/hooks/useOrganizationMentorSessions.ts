@@ -19,6 +19,8 @@ export interface OrganizationMentorSession {
   attendanceStatus: string
   mentorRating?: number | null
   studentRating?: number | null
+  mentorFeedback?: MentorSessionFeedback
+  studentFeedback?: MentorSessionFeedback
   studentAttendance?: { status?: string; joinedAt?: string | null; leftAt?: string | null; lateByMinutes?: number | null }
   mentorAttendance?: { status?: string; joinedAt?: string | null; leftAt?: string | null; lateByMinutes?: number | null }
   recordingUrl?: string | null
@@ -30,6 +32,8 @@ export interface OrganizationMentorSession {
   cancellationReason?: string | null
   joinedAt?: string | null
   leftAt?: string | null
+  nextEligibleDate?: string | null
+  rescheduleStatus?: string | null
 }
 
 /**
@@ -45,8 +49,21 @@ export interface MentorSessionFilters {
   lifecycleState?: string
   /** Slot start lower bound, ISO 8601 */
   from?: string
+  /** Slot start upper bound, ISO 8601 */
+  to?: string
   /** Student or mentor name/email */
   search?: string
+}
+
+/**
+ * Status tab -> lifecycleState accepted by /course-admin/mentor-sessions, /metrics and /export
+ * (server: MENTOR_SESSION_LIFECYCLE_STATES). "All" has no entry, so no filter is sent.
+ */
+export const LIFECYCLE_STATE_BY_STATUS: Record<string, string> = {
+  Upcoming: 'SCHEDULED',
+  Completed: 'COMPLETED',
+  Missed: 'MISSED',
+  Cancelled: 'CANCELLED',
 }
 
 /** Query params for the course-admin mentor-session endpoints; unset filters are left out */
@@ -58,8 +75,14 @@ export const buildMentorSessionParams = (orgId: string | number, filters: Mentor
   ...(filters.hasRecording ? { hasRecording: true } : {}),
   ...(filters.lifecycleState ? { lifecycleState: filters.lifecycleState } : {}),
   ...(filters.from ? { from: filters.from } : {}),
+  ...(filters.to ? { to: filters.to } : {}),
   ...(filters.search?.trim() ? { search: filters.search.trim() } : {}),
 })
+
+export type MentorSessionFeedback = {
+  notes?: string | null
+  areasOfImprovement?: string | null
+} | string | null
 
 type MentorSessionsResponse = {
   status?: string
@@ -71,7 +94,7 @@ type MentorSessionsResponse = {
 
 export function useOrganizationMentorSessions(
   orgId?: string | number,
-  limit = 100,
+  limit = 10,
   offset = 0,
   filters: MentorSessionFilters = {},
 ) {
@@ -80,7 +103,7 @@ export function useOrganizationMentorSessions(
   const [loading, setLoading] = useState(Boolean(orgId))
   const [error, setError] = useState<string | null>(null)
 
-  const { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, search } = filters
+  const { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, to, search } = filters
 
   const fetchSessions = useCallback(async () => {
     if (!orgId) {
@@ -95,7 +118,7 @@ export function useOrganizationMentorSessions(
     try {
       const response = await api.get<MentorSessionsResponse>('/course-admin/mentor-sessions', {
         params: {
-          ...buildMentorSessionParams(orgId, { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, search }),
+          ...buildMentorSessionParams(orgId, { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, to, search }),
           limit,
           offset,
         },
@@ -111,7 +134,7 @@ export function useOrganizationMentorSessions(
     } finally {
       setLoading(false)
     }
-  }, [orgId, limit, offset, bootcampId, batchId, hasRecording, mentorId, lifecycleState, from, search])
+  }, [orgId, limit, offset, bootcampId, batchId, hasRecording, mentorId, lifecycleState, from, to, search])
 
   useEffect(() => { void fetchSessions() }, [fetchSessions])
 
