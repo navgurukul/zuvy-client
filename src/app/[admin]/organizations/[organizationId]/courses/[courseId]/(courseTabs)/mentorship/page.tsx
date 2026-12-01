@@ -13,7 +13,6 @@ import { useBatchList } from '@/app/[admin]/hooks/useBatchList'
 import { useCourseMentors } from '@/app/[admin]/hooks/useCourseMentors'
 import { useOrganizationMentorSessions } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
 import { useOrganizationMentorSessionMetrics } from '@/app/[admin]/hooks/useOrganizationMentorSessionMetrics'
-import { useDownloadMentorSessionsCsv } from '@/app/[admin]/hooks/useDownloadMentorSessionsCsv'
 import { useAdminCancelMentorSession } from '@/app/[admin]/hooks/useAdminCancelMentorSession'
 import type { OrganizationMentorSession } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
 import { useCourseLiveMentorSessions } from '@/app/[admin]/hooks/useCourseLiveMentorSessions'
@@ -34,32 +33,32 @@ const toneStyles: Record<string, string> = {
 
 function MentorshipPageSkeleton() {
   return (
-    <main aria-label="Loading mentorship" className="space-y-4 pb-10 pt-4 text-left">
-      <section className="flex items-center justify-between gap-4">
+    <main aria-label="Loading mentorship" className="space-y-5 pb-10 pt-4 text-left">
+      {/* Header: title left, button right */}
+      <section className="flex items-start justify-between gap-4">
         <div className="space-y-2">
           <Skeleton className="h-6 w-36" />
-          <Skeleton className="h-4 w-80 max-w-full" />
+          <Skeleton className="h-4 w-72 max-w-full" />
         </div>
-        <Skeleton className="h-9 w-28" />
+        <Skeleton className="h-9 w-32 shrink-0" />
       </section>
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        {Array.from({ length: 6 }).map((_, index) => (
-          <Card key={index} className="shadow-none"><CardContent className="space-y-2 p-4">
-            <Skeleton className="h-4 w-4 rounded-full" />
-            <Skeleton className="h-6 w-12" />
-            <Skeleton className="h-3 w-24" />
-          </CardContent></Card>
+
+      {/* 3 large stat-card blocks */}
+      <section className="grid grid-cols-3 gap-4">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <Skeleton key={i} className="h-28 w-full rounded-xl" />
         ))}
       </section>
-      <Card className="shadow-none"><CardContent className="space-y-4 p-4">
-        <div className="flex items-center justify-between"><Skeleton className="h-5 w-28" /><Skeleton className="h-9 w-24" /></div>
-        <Skeleton className="h-32 w-full" />
-      </CardContent></Card>
-      <Card className="shadow-none"><CardContent className="space-y-4 p-4">
-        <div className="flex items-center justify-between"><Skeleton className="h-5 w-24" /><Skeleton className="h-8 w-64 max-w-full" /></div>
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-40 w-full" />
-      </CardContent></Card>
+
+      {/* Filter pill */}
+      <Skeleton className="h-9 w-64 rounded-full" />
+
+      {/* 3 table rows */}
+      <div className="space-y-3">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <Skeleton key={i} className="h-14 w-full rounded-lg" />
+        ))}
+      </div>
     </main>
   )
 }
@@ -252,7 +251,16 @@ export default function MentorshipPage() {
     setLiveRefreshedAt('Updated just now')
   }
 
-  const { downloadCsv, downloading: exporting, error: exportError } = useDownloadMentorSessionsCsv(organizationId, courseId, lifecycleStateFilter)
+  const goToExportPage = () => {
+    const params = new URLSearchParams()
+    params.set('dateFilter', dateFilter)
+    if (statusFilter !== 'All') params.set('status', statusFilter)
+    if (selectedBatchId) params.set('batchId', selectedBatchId)
+    if (selectedMentorId) params.set('mentorId', selectedMentorId)
+    if (dateRange.from) params.set('from', dateRange.from)
+    if (dateRange.to) params.set('to', dateRange.to)
+    router.push(`${pathname}/export?${params.toString()}`)
+  }
 
   const copyEmail = async (text: string, key: string) => {
     try {
@@ -320,9 +328,8 @@ export default function MentorshipPage() {
           <h1 className="text-xl font-semibold text-foreground">Mentorship</h1>
           <p className="mt-1 text-sm text-muted-foreground">See who booked, what's live right now, and every session recording for this course.</p>
         </div>
-        <Button variant="outline" size="sm" disabled={exporting} onClick={downloadCsv}><Download className="mr-2 h-4 w-4" />{exporting ? 'Preparing CSV…' : 'Download CSV'}</Button>
+        <Button variant="outline" size="sm" onClick={goToExportPage}><Download className="mr-2 h-4 w-4" />Download CSV</Button>
       </section>
-      {exportError && <p role="alert" className="text-xs text-red-600">{exportError}</p>}
 
       <section aria-label="Mentorship overview" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {[
