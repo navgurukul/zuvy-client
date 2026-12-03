@@ -16,6 +16,8 @@ import type { AdminMentorSession } from '@/app/[admin]/hooks/useAdminMentorSessi
 import { useAdminMentorExport } from '@/app/[admin]/hooks/useAdminMentorExport'
 import { useLiveMentorSessions } from '@/app/[admin]/hooks/useLiveMentorSessions'
 import type { LiveMentorSession } from '@/app/[admin]/hooks/useLiveMentorSessions'
+import { useAdminJoinMentorSession } from '@/app/[admin]/hooks/useAdminJoinMentorSession'
+import { getLiveJoinStatusDisplay, getLiveParticipantPresence, LIVE_TONE_CLASSES } from '@/utils/liveMentorSessionStatus'
 import { getUser } from '@/store/store'
 
 // ─── CourseBookingsButton ─────────────────────────────────────────────────────
@@ -124,32 +126,34 @@ function getAttendanceLabel(session: AdminMentorSession) {
 
 // ─── Live card helpers ────────────────────────────────────────────────────────
 
+/**
+ * Card status from the server's joinStatus, and each person's line from joined /
+ * inMeeting / leftAt. Never from notJoined: it only fills 5 min after the start, so
+ * before that both people read as joined.
+ */
 function getLiveCardProps(session: LiveMentorSession) {
-  const mentorJoined  = !session.notJoined.includes('mentor')
-  const studentJoined = !session.notJoined.includes('student')
-  const state = (session.lifecycleState ?? '').toUpperCase()
-
-  let tone: string
-  let statusLabel: string
-  if (!mentorJoined && studentJoined)  { tone = 'red';   statusLabel = 'Mentor not joined' }
-  else if (mentorJoined && !studentJoined) { tone = 'amber'; statusLabel = 'Student not joined' }
-  else if (state === 'STARTING_SOON' || session.phase === 'starting_soon') { tone = 'blue'; statusLabel = 'Starting soon' }
-  else { tone = 'green'; statusLabel = 'In progress' }
+  const { status, label: statusLabel, tone } = getLiveJoinStatusDisplay(session)
+  const mentorPresence  = getLiveParticipantPresence(session.mentor)
+  const studentPresence = getLiveParticipantPresence(session.student)
+  const canNudge = status !== 'starting_soon' && status !== 'ended'
 
   const slotStart   = new Date(session.slotStart)
-  const minutesLate = Math.floor((Date.now() - slotStart.getTime()) / 60_000)
-  const elapsed     = minutesLate < 0 ? `in ${Math.abs(minutesLate)} min` : `${minutesLate} min late`
+  const minutesLate = session.minutesSinceStart ?? Math.floor((Date.now() - slotStart.getTime()) / 60_000)
+  const elapsed     = minutesLate < 0 ? `in ${Math.abs(minutesLate)} min` : `${minutesLate} min in`
   const time        = fmtTimeRange(session.slotStart, session.slotEnd)
   const initials    = (name: string) => name.split(' ').map((n) => n[0] ?? '').join('').slice(0, 2).toUpperCase()
 
-  return { tone, statusLabel, elapsed, time, mentorJoined, studentJoined, initials }
-}
-
-const toneCardClass: Record<string, string> = {
-  red: 'border-red-300 ring-2 ring-red-100 dark:ring-red-900/40',
-  amber: 'border-amber-300 ring-2 ring-amber-100 dark:ring-amber-900/40',
-  green: 'border-border',
-  blue: 'border-border',
+  return {
+    tone,
+    statusLabel,
+    elapsed,
+    time,
+    mentorPresence,
+    studentPresence,
+    nudgeMentor:  canNudge && mentorPresence.presence !== 'in_meeting',
+    nudgeStudent: canNudge && studentPresence.presence !== 'in_meeting',
+    initials,
+  }
 }
 
 function OrgMentorshipPageSkeleton() {
@@ -256,6 +260,9 @@ export default function OrganizationMentorshipPage() {
     stale:               liveStale,
     refetch:             refetchLive,
   } = useLiveMentorSessions(orgId, selectedCourseId ?? undefined)
+
+  // Admins join through a registered Zoom link (no registration form / waiting room)
+  const { joinSession, joiningBookingId } = useAdminJoinMentorSession()
 
   // ── Derived ────────────────────────��────────────────────────────────────────
 
@@ -495,12 +502,13 @@ export default function OrganizationMentorshipPage() {
             <div className="max-h-[500px] overflow-y-auto pr-1">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {displayedLive.map((session) => {
-                  const { tone, statusLabel, elapsed, time, mentorJoined, studentJoined, initials } = getLiveCardProps(session)
-                  const dotColor   = tone === 'red' ? 'text-red-500'   : tone === 'amber' ? 'text-amber-500'  : tone === 'green' ? 'text-green-600' : 'text-sky-500'
-                  const labelColor = tone === 'red' ? 'text-red-600'   : tone === 'amber' ? 'text-amber-600'  : tone === 'green' ? 'text-green-700' : 'text-sky-600'
+                  const { tone, statusLabel, elapsed, time, mentorPresence, studentPresence, nudgeMentor, nudgeStudent, initials } = getLiveCardProps(session)
+                  const toneClasses = LIVE_TONE_CLASSES[tone]
+                  const dotColor   = toneClasses.dot
+                  const labelColor = toneClasses.label
 
                   return (
-                    <article key={session.bookingId} className={`min-w-0 rounded-lg border bg-white p-3 ${toneCardClass[tone]}`}>
+                    <article key={session.bookingId} className={`min-w-0 rounded-lg border bg-white p-3 ${toneClasses.card}`}>
                       <div className="flex items-center justify-between gap-1">
                         <span className={`flex items-center gap-1 text-[11px] font-semibold ${labelColor}`}>
                           <span className={dotColor}>●</span>{statusLabel}
@@ -511,9 +519,9 @@ export default function OrganizationMentorshipPage() {
 
                       <div className="mt-2 space-y-1.5">
                         {([
-                          { person: session.mentor,  role: 'Mentor',  joined: mentorJoined,  avatarClass: 'bg-green-100 text-green-700' },
-                          { person: session.student, role: 'Student', joined: studentJoined, avatarClass: 'bg-blue-100 text-blue-700'  },
-                        ] as const).map(({ person, role, joined, avatarClass }) => (
+                          { person: session.mentor,  role: 'Mentor',  presence: mentorPresence,  avatarClass: 'bg-green-100 text-green-700' },
+                          { person: session.student, role: 'Student', presence: studentPresence, avatarClass: 'bg-blue-100 text-blue-700'  },
+                        ] as const).map(({ person, role, presence, avatarClass }) => (
                           <div key={person.id} className="flex items-start gap-1.5">
                             <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[8px] font-bold ${avatarClass}`}>
                               {initials(person.name)}
@@ -523,16 +531,8 @@ export default function OrganizationMentorshipPage() {
                                 <span className="truncate text-xs font-semibold text-slate-800">{person.name}</span>
                                 <span className="shrink-0 text-[10px] text-slate-400">· {role}</span>
                               </div>
-                              <p className={`text-[10px] leading-tight ${joined ? 'text-slate-400' : role === 'Mentor' ? 'font-medium text-red-500' : 'font-medium text-amber-500'}`}>
-                                {joined
-                                  ? (() => {
-                                      // No valid joinedAt -> plain "Joined" (formatting an Invalid Date throws)
-                                      const joinedDate = person.joinedAt ? new Date(person.joinedAt) : null
-                                      return joinedDate && !Number.isNaN(joinedDate.getTime())
-                                        ? `Joined ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(joinedDate)}`
-                                        : 'Joined'
-                                    })()
-                                  : 'Not joined yet'}
+                              <p className={`text-[10px] leading-tight ${presence.presence === 'in_meeting' ? 'text-slate-400' : presence.presence === 'left' ? 'font-medium text-amber-600' : role === 'Mentor' ? 'font-medium text-red-500' : 'font-medium text-amber-500'}`}>
+                                {presence.label}
                               </p>
                             </div>
                           </div>
@@ -542,11 +542,11 @@ export default function OrganizationMentorshipPage() {
                       <div className="mt-2.5 flex items-center gap-1.5">
                         <Button
                           size="sm"
-                          disabled={!session.meetingLink}
+                          disabled={!session.meetingLink || joiningBookingId === session.bookingId}
                           className="h-7 bg-[#28622f] px-3 text-xs font-medium hover:bg-[#204f26]"
-                          onClick={() => session.meetingLink && window.open(session.meetingLink, '_blank')}
+                          onClick={() => void joinSession(session.bookingId)}
                         >
-                          Join session
+                          {joiningBookingId === session.bookingId ? 'Joining…' : 'Join session'}
                         </Button>
                         {/* Opens the session's full details on its course Mentorship page */}
                         <Button asChild size="sm" variant="outline" className="h-7 bg-white px-2.5 text-xs">
@@ -556,14 +556,14 @@ export default function OrganizationMentorshipPage() {
                         </Button>
                       </div>
 
-                      {(!mentorJoined || !studentJoined) && (
+                      {(nudgeMentor || nudgeStudent) && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          {!mentorJoined && (
+                          {nudgeMentor && (
                             <Button size="sm" variant="outline" className="h-7 bg-white px-2.5 text-xs" onClick={() => copyText(session.mentor.email)}>
                               <Mail className="mr-1 h-3 w-3" />Mentor email
                             </Button>
                           )}
-                          {!studentJoined && (
+                          {nudgeStudent && (
                             <Button size="sm" variant="outline" className="h-7 bg-white px-2.5 text-xs" onClick={() => copyText(session.student.email)}>
                               <Mail className="mr-1 h-3 w-3" />Student email
                             </Button>
