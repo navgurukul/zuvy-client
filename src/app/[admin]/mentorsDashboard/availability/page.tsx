@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { toast } from "@/components/ui/use-toast"
+import { Calendar } from "@/components/ui/calendar"
 import { useMyMentorSlots, type MentorCreatedSlot } from "@/app/[admin]/hooks/useMyMentorSlots"
 import { useCreateMentorSlot } from "@/app/[admin]/hooks/useCreateMentorSlot"
 import { useDeleteMentorSlot, type DeleteMentorSlotResult } from "@/app/[admin]/hooks/useDeleteMentorSlot"
@@ -32,10 +33,11 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog"
 
 // ─── Constants ────────────────────────────────────────────────────────────────
-const durationOptions = [30, 45, 60, 90]
+const durationOptions = [5, 30, 45, 60, 90]
 const defaultStartTime = "09:00"
 const defaultDurationMinutes = "60"
 
@@ -373,9 +375,19 @@ function AddSlotPanel({
   onConfirm: () => void
 }) {
   const startTimeInputRef = useRef<HTMLInputElement | null>(null)
+  const [datePickerOpen, setDatePickerOpen] = useState(false)
 
-  const dateLabel = slotDate
-    ? new Date(slotDate).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })
+  // "YYYY-MM-DD" -> local Date (new Date("YYYY-MM-DD") would read it as UTC)
+  const toLocalDate = (value?: string) => {
+    if (!value) return undefined
+    const [y, m, d] = value.split("-").map(Number)
+    return y && m && d ? new Date(y, m - 1, d) : undefined
+  }
+  const selectedDate = toLocalDate(slotDate)
+  const firstAllowedDate = toLocalDate(minDate)
+
+  const dateLabel = selectedDate
+    ? selectedDate.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })
     : ""
 
   return (
@@ -383,15 +395,33 @@ function AddSlotPanel({
       {/* Date */}
       <div className="text-left">
         <label className="text-xs font-medium text-muted-foreground">Date</label>
-        <div className="mt-1 relative">
-          <Input
-            type="date"
-            value={slotDate}
-            min={minDate}
-            onChange={(e) => setSlotDate(e.target.value)}
-            className="w-full text-sm font-medium [color-scheme:light] dark:[color-scheme:dark]"
-          />
-        </div>
+        <Dialog open={datePickerOpen} onOpenChange={setDatePickerOpen}>
+          <DialogTrigger asChild>
+            <button
+              type="button"
+              className="mt-1 flex h-10 w-full items-center justify-between rounded-md border border-input bg-white px-3 py-2 text-sm font-medium text-foreground ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 dark:bg-card dark:text-slate-100"
+            >
+              {selectedDate ? formatFullDate(selectedDate) : "Pick a date"}
+              <CalendarDays className="h-4 w-4 text-muted-foreground" />
+            </button>
+          </DialogTrigger>
+          <DialogContent className="w-auto">
+            <DialogTitle className="sr-only">Pick a date</DialogTitle>
+            <Calendar
+              mode="single"
+              selected={selectedDate}
+              defaultMonth={selectedDate}
+              showOutsideDays={false}
+              disabled={firstAllowedDate ? { before: firstAllowedDate } : undefined}
+              onSelect={(date) => {
+                if (!date) return
+                setSlotDate(toDateStr(date))
+                setDatePickerOpen(false)
+              }}
+              initialFocus
+            />
+          </DialogContent>
+        </Dialog>
         {dateLabel && <p className="mt-1 text-xs text-muted-foreground">{dateLabel}</p>}
       </div>
 
@@ -418,7 +448,7 @@ function AddSlotPanel({
         <div className="text-left">
           <label className="text-xs font-medium text-muted-foreground">Duration</label>
           <Select value={durationMinutes} onValueChange={setDurationMinutes}>
-            <SelectTrigger className="mt-1 text-sm font-medium">
+            <SelectTrigger className="mt-2 text-sm font-medium">
               <SelectValue placeholder="Duration" />
             </SelectTrigger>
             <SelectContent>

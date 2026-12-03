@@ -641,7 +641,8 @@ export default function SessionsPage() {
   // "No sessions yet" only when the mentor has none at all; an empty tab shows its own line in the list,
   // and a failed fetch shows the error instead
   const showGlobalEmptyState =
-    !loading && !error && sessions.length === 0 && summaryCounts.total === 0
+    !loading && !error && sessions.length === 0 
+    // && summaryCounts.total === 0
 
   return isInitialLoading ? (
     <SessionsSkeleton />
