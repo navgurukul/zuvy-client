@@ -7,6 +7,8 @@ import { ChevronLeft, Mail, Video, Link2, X, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useLiveMentorSessions } from '@/app/[admin]/hooks/useLiveMentorSessions'
 import type { LiveMentorSession, LiveSessionParticipant } from '@/app/[admin]/hooks/useLiveMentorSessions'
+import { useAdminJoinMentorSession } from '@/app/[admin]/hooks/useAdminJoinMentorSession'
+import { getLiveJoinStatusDisplay, getLiveParticipantPresence, LIVE_TONE_CLASSES } from '@/utils/liveMentorSessionStatus'
 import { getUser } from '@/store/store'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -68,12 +70,14 @@ function PersonCard({
   late: boolean
   slotStart: string
 }) {
-  const joined   = person.joinedAt !== null
+  // From joined / inMeeting / leftAt (not notJoined, which only fills 5 min in)
+  const { presence, label: presenceLabel } = getLiveParticipantPresence(person)
+  const inMeeting = presence === 'in_meeting'
   const avatarBg = role === 'MENTOR' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'
   const border   = late
     ? (role === 'MENTOR' ? 'border-red-200 bg-red-50' : 'border-amber-200 bg-amber-50')
     : 'border-slate-200 bg-white'
-  const mins = waitingMinutes(joined ? person.joinedAt : null, slotStart)
+  const mins = waitingMinutes(inMeeting ? person.joinedAt : null, slotStart)
 
   return (
     <div className={`flex items-start gap-3 rounded-lg border p-3 ${border}`}>
@@ -83,14 +87,17 @@ function PersonCard({
       <div className="min-w-0 text-left">
         <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{role}</p>
         <p className="text-sm font-semibold text-slate-900">{person.name}</p>
-        {joined ? (
+        {inMeeting ? (
           <p className="text-xs text-green-600">
-            Joined {fmt(person.joinedAt!)}
-            {late && <span className="ml-1 text-slate-500">· waiting {mins} min</span>}
+            {presenceLabel}
+            {/* In the call while the other person is late */}
+            {!late && <span className="ml-1 text-slate-500">· waiting {mins} min</span>}
           </p>
+        ) : presence === 'left' ? (
+          <p className="text-xs font-semibold text-amber-600">{presenceLabel}</p>
         ) : (
           <p className={`text-xs font-semibold ${role === 'MENTOR' ? 'text-red-600' : 'text-amber-600'}`}>
-            Not joined yet
+            {presenceLabel}
           </p>
         )}
         <p className="text-[11px] text-slate-400">{person.email}</p>
@@ -102,6 +109,10 @@ function PersonCard({
 // ─── SessionCard ──────────────────────────────────────────────────────────────
 
 function SessionCard({ session }: { session: LiveMentorSession }) {
+  // Admins join through a registered Zoom link (no registration form / waiting room)
+  const { joinSession, joiningBookingId } = useAdminJoinMentorSession()
+  const joining = joiningBookingId === session.bookingId
+  // notJoined = never joined, 5+ min in: still the right signal for who is late here
   const mentorLate  = session.notJoined.includes('mentor')
   const studentLate = session.notJoined.includes('student')
   const mins        = minutesLate(session.slotStart)
@@ -111,13 +122,9 @@ function SessionCard({ session }: { session: LiveMentorSession }) {
   const lateLabel   = bothLate ? 'both late' : mentorLate ? 'mentor late' : 'student late'
   const lateColor   = mentorLate ? 'text-red-700' : 'text-amber-600'
 
-  // Badge
-  const badgeBg    = mentorLate && !studentLate ? 'bg-red-100 text-red-700'
-    : !mentorLate && studentLate ? 'bg-amber-100 text-amber-700'
-    : 'bg-red-100 text-red-700'
-  const badgeLabel = mentorLate && !studentLate ? 'Mentor not joined'
-    : !mentorLate && studentLate ? 'Student not joined'
-    : 'Neither joined'
+  // Badge: the server's joinStatus (same labels and colours as the Live now cards)
+  const { label: badgeLabel, tone } = getLiveJoinStatusDisplay(session)
+  const badgeBg = LIVE_TONE_CLASSES[tone].badge
 
   // Headline: "X is waiting for Y" — whoever joined is waiting; if neither, mentor is "expected"
   const waitingName = !mentorLate
@@ -180,11 +187,11 @@ function SessionCard({ session }: { session: LiveMentorSession }) {
           size="sm"
           variant="outline"
           className="h-8 gap-1.5 text-xs"
-          disabled={!session.meetingLink}
-          onClick={() => session.meetingLink && window.open(session.meetingLink, '_blank')}
+          disabled={!session.meetingLink || joining}
+          onClick={() => void joinSession(session.bookingId)}
         >
           <Video className="h-3.5 w-3.5" />
-          Join session
+          {joining ? 'Joining…' : 'Join session'}
         </Button>
 
         <Button
