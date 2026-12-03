@@ -1,7 +1,6 @@
 'use client'
 
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
 
 export type ReadingFont = 'standard' | 'lexend' | 'atkinson' | 'opendyslexic'
 export type LineSpacing = 'standard' | 'roomy' | 'extra'
@@ -57,28 +56,20 @@ type ReadingDisplayStore = ReadingDisplaySettings & {
     reset: () => void
 }
 
-export const useReadingDisplayStore = create<ReadingDisplayStore>()(
-    persist(
-        (set, get) => ({
-            ...DEFAULT_READING_SETTINGS,
-            isPanelOpen: false,
-            setPanelOpen: (open) => set({ isPanelOpen: open }),
-            update: (patch) => set(patch),
-            increaseTextSize: () =>
-                set({
-                    textScale: Math.min(TEXT_SCALE_MAX, get().textScale + TEXT_SCALE_STEP),
-                }),
-            decreaseTextSize: () =>
-                set({
-                    textScale: Math.max(TEXT_SCALE_MIN, get().textScale - TEXT_SCALE_STEP),
-                }),
-            reset: () => set(DEFAULT_READING_SETTINGS),
+// Settings are loaded from / saved to the account via /reading-display
+// (see ReadingDisplayApplier), so this store is in-memory only.
+export const useReadingDisplayStore = create<ReadingDisplayStore>()((set, get) => ({
+    ...DEFAULT_READING_SETTINGS,
+    isPanelOpen: false,
+    setPanelOpen: (open) => set({ isPanelOpen: open }),
+    update: (patch) => set(patch),
+    increaseTextSize: () =>
+        set({
+            textScale: Math.min(TEXT_SCALE_MAX, get().textScale + TEXT_SCALE_STEP),
         }),
-        {
-            name: 'zuvy-reading-display',
-            // Don't persist the open/closed state of the panel
-            partialize: ({ isPanelOpen, setPanelOpen, update, increaseTextSize, decreaseTextSize, reset, ...settings }) =>
-                settings,
-        }
-    )
-)
+    decreaseTextSize: () =>
+        set({
+            textScale: Math.max(TEXT_SCALE_MIN, get().textScale - TEXT_SCALE_STEP),
+        }),
+    reset: () => set(DEFAULT_READING_SETTINGS),
+}))

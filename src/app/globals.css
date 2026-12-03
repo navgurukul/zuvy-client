@@ -1,5 +1,6 @@
-/* Import Fontshare Fonts for Zuvy Design System */
-@import url('https://api.fontshare.com/v2/css?f[]=switzer@100,300,400,401,500,600,700,800&f[]=plein@400,500,700,900&display=swap');
+/* Fontshare fonts (Switzer / Plein) are loaded via <link> in app/layout.tsx.
+   A CSS @import here ends up mid-file once bundled with other CSS, which the
+   browser ignores, so the fonts silently never loaded in dev. */
 
 @tailwind base;
 @tailwind components;
