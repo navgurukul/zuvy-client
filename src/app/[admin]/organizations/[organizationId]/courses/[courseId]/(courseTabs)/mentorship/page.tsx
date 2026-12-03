@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { CalendarDays, CheckCircle2, Clock3, Download, Mail, RefreshCw, Star, Users, XCircle, AlertTriangle, Video, VideoOff, Settings, UserCheck } from 'lucide-react'
+import { CalendarDays, CheckCircle2, Clock3, Download, Mail, RefreshCw, Star, Users, XCircle, AlertTriangle, Video, VideoOff, UserCheck } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -27,7 +27,7 @@ import { POSITION } from '@/utils/constant'
 import { getMentorSessionAttendanceLabel } from '@/utils/mentorSessionAttendance'
 import { getLiveJoinStatusDisplay, getLiveParticipantPresence, LIVE_TONE_CLASSES } from '@/utils/liveMentorSessionStatus'
 import { useAdminJoinMentorSession } from '@/app/[admin]/hooks/useAdminJoinMentorSession'
-import { getCourseData, getUser } from '@/store/store'
+import { getUser } from '@/store/store'
 
 function MentorshipPageSkeleton() {
   return (
@@ -64,7 +64,7 @@ function MentorshipPageSkeleton() {
 function toBooking(session: OrganizationMentorSession): MentorshipBooking {
   const slotStart = new Date(session.slotStart)
   const slotEnd = new Date(session.slotEnd)
-  const date = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' }).format(slotStart)
+  const date = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(slotStart)
   const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
   const state = `${session.lifecycleState} ${session.status}`.toUpperCase()
   const status: MentorshipBooking['status'] = state.includes('COMPLET') ? 'Completed' : state.includes('MISSED') || state.includes('NO_SHOW') ? 'Missed' : state.includes('CANCEL') ? 'Cancelled' : state.includes('PROGRESS') || state.includes('LIVE') ? 'In progress' : 'Upcoming'
@@ -157,13 +157,13 @@ export default function MentorshipPage() {
   const currentRole = pathname.split('/')[1]?.toLowerCase()
   const isAdminRoute = currentRole === 'admin'
   const isOpsRoute = currentRole === 'ops' || user?.rolesList?.[0]?.toLowerCase() === 'ops'
+  const isInstructorRoute = currentRole === 'instructor'
   const { courses, loading: coursesLoading } = useBootcamps({ limit: 1000, searchTerm: '', offset: 0 })
   const course = courses.find((item) => String(item.id) === String(courseId))
   // Every role filters on the server, scoped to this course (bootcampId): the
   // course-admin endpoints allow non-admin roles as long as a course is given.
   const { batchData } = useBatchList(courseId)
   const { mentors } = useCourseMentors(organizationId, courseId)
-  const { Permissions } = getCourseData()
   const [offset, setOffset] = useState(0)
   const pageLimit = Number(searchParams.get('limit') || POSITION) || Number(POSITION)
   const [recordingsOnly, setRecordingsOnly] = useState(false)
@@ -191,7 +191,6 @@ export default function MentorshipPage() {
   )
   const { cancelSession, isCancelling, error: cancelError } = useAdminCancelMentorSession()
   const [sessionToCancel, setSessionToCancel] = useState<CancelSessionDetails | null>(null)
-  const [cancelDialogVariant, setCancelDialogVariant] = useState<'default' | 'session-panel'>('default')
   const [sessionToView, setSessionToView] = useState<MentorshipBooking | null>(null)
   // Full details (incl. the server's timeline) for the session in the panel
   const { details: sessionDetails, loadingBookingId: detailsLoadingId, fetchDetails, clearDetails } = useMentorSessionDetails()
@@ -294,17 +293,15 @@ export default function MentorshipPage() {
     const succeeded = await cancelSession(courseId, bookingId, { askedBy, cancellationCategory, reason })
     if (succeeded) {
       setSessionToCancel(null)
-      setCancelDialogVariant('default')
       // Counts change too (a cancelled session moves to the Cancelled tab)
       await Promise.all([refetchSessions(), refetchLive(), refetchMetrics()])
     }
   }, [cancelSession, courseId, refetchSessions, refetchLive, refetchMetrics])
 
   // Full-page skeleton only on the first load; later refetches (date range, cancel) keep the page up
-  if ((isAdminRoute || isOpsRoute) && !metrics && (metricsLoading || !metricsError)) return <MentorshipPageSkeleton />
+  if ((isAdminRoute || isOpsRoute || isInstructorRoute) && !metrics && (metricsLoading || !metricsError)) return <MentorshipPageSkeleton />
 
-  if (isOpsRoute && metrics && metrics.viewMentorship !== true) {
-    const settingsHref = `/${pathname.split('/')[1]}/organizations/${organizationId}/courses/${courseId}/settings`
+  if ((isOpsRoute || isInstructorRoute) && metrics && metrics.viewMentorship !== true) {
     return (
       <div className="px-6 py-3">
         <p className="text-sm text-muted-foreground text-left">No Mentorship tab: mentorship is off for this course.</p>
@@ -316,15 +313,7 @@ export default function MentorshipPage() {
               </div>
               <h2 className="font-heading text-xl font-semibold text-foreground">Mentorship isn&apos;t turned on for this course</h2>
               <p className="mt-3 max-w-md text-sm leading-6 text-muted-foreground">
-                Turn it on in Settings so students can book mentors. Bookings, live sessions and recordings will then appear here.
-              </p>
-              {Permissions?.viewSetting && (
-                <Button asChild className="mt-6">
-                  <Link href={settingsHref}><Settings className="mr-2 h-4 w-4" />Go to Settings</Link>
-                </Button>
-              )}
-              <p className="mt-5 max-w-md text-xs leading-5 text-muted-foreground">
-                Shown when someone opens /mentorship directly. The button appears only with the View Settings permission.
+                Please contact your organization admin and ask them to turn on mentorship for this course. Bookings, live sessions and recordings will appear here once it&apos;s enabled.
               </p>
             </CardContent>
           </Card>
@@ -333,7 +322,7 @@ export default function MentorshipPage() {
     )
   }
 
-  if ((isAdminRoute || isOpsRoute) && metricsError && !metrics) {
+  if ((isAdminRoute || isOpsRoute || isInstructorRoute) && metricsError && !metrics) {
     return (
       <div className="space-y-3 px-6 py-6 text-left">
         <p role="alert" className="text-sm text-red-600">{metricsError}</p>
@@ -357,7 +346,7 @@ export default function MentorshipPage() {
           { label: 'Total bookings', value: metrics?.totalSessions ?? '—', icon: CalendarDays, color: 'text-emerald-700' },
           { label: 'Upcoming', value: metrics?.scheduledSessions ?? '—', icon: Clock3, color: 'text-blue-600' },
           { label: 'Completed', value: metrics?.completedSessions ?? '—', icon: CheckCircle2, color: 'text-green-600' },
-          { label: 'No-shows', value: metrics ? metrics.studentNoShows + metrics.mentorNoShows : '—', icon: Users, color: 'text-red-500' },
+          { label: 'Missed', value: metrics?.noShowSessions ?? '—', icon: Users, color: 'text-red-500' },
           { label: 'Cancelled', value: metrics?.cancelledSessions ?? '—', icon: XCircle, color: 'text-slate-500' },
           { label: 'Avg rating (from students)', value: metrics?.averageStudentRating ?? '—', icon: Star, color: 'text-amber-500' },
         ].map(({ label, value, icon: Icon, color }) => (
@@ -507,29 +496,18 @@ export default function MentorshipPage() {
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-6 bg-white px-2 text-[11px]"
+                        className="h-7 shrink-0 whitespace-nowrap bg-background px-2 text-[11px] text-foreground"
                         disabled={detailsLoadingId === session.bookingId}
                         onClick={() => void openLiveSessionDetails(session.bookingId)}
                       >
                         {detailsLoadingId === session.bookingId ? 'Opening…' : 'Details'}
                       </Button>
-                      {nudgeMentor && (
-                        <Button size="sm" variant="outline" className="h-6 w-[136px] shrink-0 justify-center bg-white px-2 text-[11px]" onClick={() => copyEmail(session.mentor.email, `${session.bookingId}:mentor`)}>
-                          <Mail className="mr-1 h-3 w-3" />{copiedEmailKey === `${session.bookingId}:mentor` ? 'Copied!' : 'Copy Mentor email'}
-                        </Button>
-                      )}
-                      {nudgeStudent && (
-                        <Button size="sm" variant="outline" className="h-6 w-[136px] shrink-0 justify-center bg-white px-2 text-[11px]" onClick={() => copyEmail(session.student.email, `${session.bookingId}:student`)}>
-                          <Mail className="mr-1 h-3 w-3" />{copiedEmailKey === `${session.bookingId}:student` ? 'Copied!' : 'Copy Student email'}
-                        </Button>
-                      )}
                       {canCancel && (
                         <Button
                           size="sm"
                           variant="outline"
-                          className="h-6 border-red-200 bg-white px-2 text-[11px] text-red-600 hover:bg-red-50 hover:text-red-700"
+                          className="h-7 shrink-0 whitespace-nowrap border-red-200 bg-background px-2 text-[11px] text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/50 dark:hover:text-red-300"
                           onClick={() => {
-                            setCancelDialogVariant('default')
                             setSessionToCancel({
                               bookingId: session.bookingId,
                               mentor: session.mentor.name,
@@ -544,6 +522,21 @@ export default function MentorshipPage() {
                         </Button>
                       )}
                     </div>
+
+                    {(nudgeMentor || nudgeStudent) && (
+                      <div className="mt-1.5 flex min-w-0 gap-1.5">
+                        {nudgeMentor && (
+                        <Button size="sm" variant="outline" className="h-6 w-[136px] shrink-0 justify-center bg-background px-2 text-[11px] text-foreground dark:hover:bg-accent" onClick={() => copyEmail(session.mentor.email, `${session.bookingId}:mentor`)}>
+                          <Mail className="mr-1 h-3 w-3" />{copiedEmailKey === `${session.bookingId}:mentor` ? 'Copied!' : 'Copy Mentor email'}
+                        </Button>
+                      )}
+                      {nudgeStudent && (
+                        <Button size="sm" variant="outline" className="h-6 w-[136px] shrink-0 justify-center bg-background px-2 text-[11px] text-foreground dark:hover:bg-accent" onClick={() => copyEmail(session.student.email, `${session.bookingId}:student`)}>
+                          <Mail className="mr-1 h-3 w-3" />{copiedEmailKey === `${session.bookingId}:student` ? 'Copied!' : 'Copy Student email'}
+                        </Button>
+                      )}
+                      </div>
+                    )}
 
                   </article>
                 )
@@ -580,17 +573,16 @@ export default function MentorshipPage() {
         recordingsOnly={recordingsOnly}
         onRecordingsOnlyChange={setRecordingsOnly}
         onView={openBookingDetails}
-        onCancel={(booking) => { setCancelDialogVariant('default'); setSessionToCancel({ bookingId: booking.id, mentor: booking.mentor, student: booking.student, slotStart: booking.slotStart, slotEnd: booking.slotEnd }) }}
+        onCancel={(booking) => { setSessionToCancel({ bookingId: booking.id, mentor: booking.mentor, student: booking.student, slotStart: booking.slotStart, slotEnd: booking.slotEnd }) }}
         loading={sessionsLoading || coursesLoading}
         error={sessionsError}
       />
       <CancelMentorSessionDialog
         open={Boolean(sessionToCancel)}
         session={sessionToCancel}
-        variant={cancelDialogVariant}
         submitting={isCancelling}
         error={cancelError}
-        onOpenChange={(open) => { if (!open) { setSessionToCancel(null); setCancelDialogVariant('default') } }}
+        onOpenChange={(open) => { if (!open) setSessionToCancel(null) }}
         onConfirm={confirmCancellation}
       />
       <MentorSessionDetailsPanel
@@ -600,7 +592,6 @@ export default function MentorshipPage() {
         onOpenChange={(open) => { if (!open) closeSessionDetails() }}
         onCancel={(booking) => {
           const session = booking.session
-          setCancelDialogVariant('session-panel')
           setSessionToCancel({
             bookingId: booking.id,
             mentor: booking.mentor,

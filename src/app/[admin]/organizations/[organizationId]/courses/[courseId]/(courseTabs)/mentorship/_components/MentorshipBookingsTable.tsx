@@ -123,13 +123,13 @@ export function MentorshipBookingsTable({
       <div className="flex flex-col justify-between gap-3 xl:flex-row xl:items-center">
         <div><h2 className="font-semibold text-base">Bookings</h2><p className="mt-0.5 text-xs text-muted-foreground">Browse mentorship sessions and attendance.</p></div>
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter bookings by status">
-          {[{ label: 'All', value: 'All' }, { label: 'Upcoming', value: 'Upcoming' }, { label: 'Completed', value: 'Completed' }, { label: 'No-shows', value: 'Missed' }, { label: 'Cancelled', value: 'Cancelled' }].map(({ label, value }) => {
+          {[{ label: 'All', value: 'All' }, { label: 'Upcoming', value: 'Upcoming' }, { label: 'Completed', value: 'Completed' }, { label: 'Missed', value: 'Missed' }, { label: 'Cancelled', value: 'Cancelled' }].map(({ label, value }) => {
             // Course-wide counts for the selected date range; hidden until metrics load
             const count = metrics
               ? value === 'All' ? metrics.totalSessions
                 : value === 'Upcoming' ? metrics.scheduledSessions
                   : value === 'Completed' ? metrics.completedSessions
-                    : value === 'Missed' ? metrics.studentNoShows + metrics.mentorNoShows
+                    : value === 'Missed' ? metrics.noShowSessions
                       : metrics.cancelledSessions
               : ''
             return <Button key={value} size="sm" variant={statusFilter === value ? 'default' : 'outline'} className="h-7 rounded-full px-3 text-[11px]" onClick={() => { onResetPage(); onStatusFilterChange(value) }}>{label} <span className="ml-1 opacity-75">{count}</span></Button>

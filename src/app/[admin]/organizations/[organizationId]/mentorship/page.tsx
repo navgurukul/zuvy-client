@@ -144,6 +144,7 @@ function getLiveCardProps(session: LiveMentorSession) {
   const initials    = (name: string) => name.split(' ').map((n) => n[0] ?? '').join('').slice(0, 2).toUpperCase()
 
   return {
+    status,
     tone,
     statusLabel,
     elapsed,
@@ -502,7 +503,8 @@ export default function OrganizationMentorshipPage() {
             <div className="max-h-[500px] overflow-y-auto pr-1">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {displayedLive.map((session) => {
-                  const { tone, statusLabel, elapsed, time, mentorPresence, studentPresence, nudgeMentor, nudgeStudent, initials } = getLiveCardProps(session)
+                  const { status, tone, statusLabel, elapsed, time, mentorPresence, studentPresence, nudgeMentor, nudgeStudent, initials } = getLiveCardProps(session)
+                  const canShowCancel = status !== 'in_progress' && status !== 'ended'
                   const toneClasses = LIVE_TONE_CLASSES[tone]
                   const dotColor   = toneClasses.dot
                   const labelColor = toneClasses.label
@@ -556,7 +558,7 @@ export default function OrganizationMentorshipPage() {
                         </Button>
                       </div>
 
-                      {(nudgeMentor || nudgeStudent) && (
+                      {(nudgeMentor || nudgeStudent || canShowCancel) && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           {nudgeMentor && (
                             <Button size="sm" variant="outline" className="h-7 bg-white px-2.5 text-xs" onClick={() => copyText(session.mentor.email)}>
@@ -568,9 +570,11 @@ export default function OrganizationMentorshipPage() {
                               <Mail className="mr-1 h-3 w-3" />Student email
                             </Button>
                           )}
-                          <Button size="sm" variant="outline" className="h-7 border-red-200 bg-white px-2.5 text-xs text-red-600 hover:bg-red-50 hover:text-red-700">
-                            Cancel
-                          </Button>
+                          {canShowCancel && (
+                            <Button size="sm" variant="outline" className="h-7 border-red-200 bg-white px-2.5 text-xs text-red-600 hover:bg-red-50 hover:text-red-700">
+                              Cancel
+                            </Button>
+                          )}
                         </div>
                       )}
                     </article>

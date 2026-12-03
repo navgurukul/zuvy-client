@@ -20,6 +20,36 @@ const ASKED_BY_LABEL: Record<AskedBy, string> = {
     ops: 'Ops',
 }
 
+const HOUR_MS = 60 * 60 * 1000
+const DAY_HOURS = 24
+const MONTH_DAYS = 30
+
+function formatTimeUntilSession(startTime: number, now = Date.now()) {
+    const remainingMs = startTime - now
+    if (remainingMs <= 0) return 'Session started'
+
+    const totalHours = remainingMs / HOUR_MS
+    const unit = (value: number, name: string) =>
+        `${value} ${name}${value === 1 ? '' : 's'}`
+
+    if (totalHours < DAY_HOURS) {
+        return `In ${unit(Math.ceil(totalHours), 'hour')}`
+    }
+
+    const wholeHours = Math.floor(totalHours)
+    if (totalHours > MONTH_DAYS * DAY_HOURS) {
+        const totalDays = Math.floor(wholeHours / DAY_HOURS)
+        const months = Math.floor(totalDays / MONTH_DAYS)
+        const days = totalDays % MONTH_DAYS
+        const hours = wholeHours % DAY_HOURS
+        return `In ${unit(months, 'month')}, ${unit(days, 'day')}, ${unit(hours, 'hour')}`
+    }
+
+    const days = Math.floor(wholeHours / DAY_HOURS)
+    const hours = wholeHours % DAY_HOURS
+    return `In ${unit(days, 'day')}, ${unit(hours, 'hour')}`
+}
+
 export type CancelSessionDetails = {
     bookingId: number
     mentor: string
@@ -37,7 +67,6 @@ type Props = {
     session: CancelSessionDetails | null
     submitting?: boolean
     error?: string | null
-    variant?: 'default' | 'session-panel'
     onOpenChange: (open: boolean) => void
     onConfirm: (
         bookingId: number,
@@ -52,7 +81,6 @@ export function CancelMentorSessionDialog({
     session,
     submitting = false,
     error,
-    variant = 'default',
     onOpenChange,
     onConfirm,
 }: Props) {
@@ -71,7 +99,6 @@ export function CancelMentorSessionDialog({
 
     if (!session) return null
 
-    const isPanelVariant = variant === 'session-panel'
     const start = new Date(session.slotStart)
     const end = new Date(session.slotEnd)
     const dateLabel = new Intl.DateTimeFormat(undefined, {
@@ -80,9 +107,7 @@ export function CancelMentorSessionDialog({
         month: 'short',
     }).format(start)
     const timeLabel = `${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(start)}–${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(end)}`
-    const hoursUntilSession = Math.ceil(
-        (start.getTime() - Date.now()) / 3_600_000
-    )
+    const timeUntilSession = formatTimeUntilSession(start.getTime())
     const creditsAfterCancellation = Math.min(
         session.creditsAssigned ?? 0,
         (session.creditsLeft ?? 0) + 1
@@ -107,16 +132,13 @@ export function CancelMentorSessionDialog({
         )
     }
 
-    if (isPanelVariant) {
-        return (
+    return (
             <Dialog open={open} onOpenChange={onOpenChange}>
                 <DialogContent className="max-w-[700px] gap-0 rounded-lg border border-destructive/40 bg-card p-4 text-foreground shadow-xl sm:max-w-[700px]">
                     <div className="mb-2 text-end font-semibold text-muted-foreground">
                         <span className="rounded-full bg-warning/15 px-2 py-1 normal-case tracking-normal text-warning-dark">
                             ●{' '}
-                            {hoursUntilSession > 0
-                                ? `In ${hoursUntilSession} hour${hoursUntilSession === 1 ? '' : 's'}`
-                                : 'Session started'}
+                            {timeUntilSession}
                         </span>
                     </div>
                     <DialogTitle className="text-base text-start font-semibold">
@@ -152,7 +174,7 @@ export function CancelMentorSessionDialog({
                             {[
                                 session.courseName,
                                 session.batchName,
-                                `${dateLabel} · ${timeLabel}${hoursUntilSession > 0 ? ` (in ${hoursUntilSession} hours)` : ''}`,
+                                `${dateLabel} · ${timeLabel}${timeUntilSession !== 'Session started' ? ` (${timeUntilSession.toLowerCase()})` : ''}`,
                             ]
                                 .filter(Boolean)
                                 .join(' · ')}
@@ -304,109 +326,4 @@ export function CancelMentorSessionDialog({
                 </DialogContent>
             </Dialog>
         )
-    }
-
-    return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-[468px] gap-0 rounded-lg border-border bg-background p-5 text-foreground shadow-xl sm:max-w-[468px]">
-                <DialogTitle className="text-base text-start font-semibold">
-                    Cancel this session?
-                </DialogTitle>
-                <p className="mt-2 text-xs text-start text-muted-foreground">
-                    {session.mentor} and {session.student} · {dateLabel},{' '}
-                    {timeLabel}
-                </p>
-
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                    <label className="space-y-1 text-xs text-start font-medium">
-                        Who asked? <span className="text-destructive">*</span>
-                        <Select value={askedBy} onValueChange={setAskedBy}>
-                            <SelectTrigger className="h-9 text-xs font-normal">
-                                <SelectValue placeholder="Choose" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="student">
-                                    Student asked
-                                </SelectItem>
-                                <SelectItem value="mentor">
-                                    Mentor asked
-                                </SelectItem>
-                                <SelectItem value="ops">
-                                    Ops decision
-                                </SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </label>
-                    <label className="space-y-1 text-xs text-start font-medium">
-                        Reason <span className="text-destructive">*</span>
-                        <Select
-                            value={cancellationCategory}
-                            onValueChange={setCancellationCategory}
-                        >
-                            <SelectTrigger className="h-9 text-xs font-normal">
-                                <SelectValue placeholder="Choose a reason" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="Emergency">
-                                    Emergency
-                                </SelectItem>
-                                <SelectItem value="Illness">Illness</SelectItem>
-                                <SelectItem value="Technical issues">
-                                    Technical issues
-                                </SelectItem>
-                                <SelectItem value="Schedule class">
-                                    Schedule class
-                                </SelectItem>
-                                <SelectItem value="Other">Other</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </label>
-                </div>
-
-                <label className="mt-3 space-y-1 text-xs text-start font-medium">
-                    Note, shown to the mentor and the student{' '}
-                    <span className="text-destructive">*</span>
-                    <textarea
-                        value={note}
-                        onChange={(event) => setNote(event.target.value)}
-                        placeholder="The mentor has a family emergency and can't take this session."
-                        className="min-h-[68px] w-full rounded-md border border-border bg-background p-3 text-xs font-normal outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                    />
-                </label>
-                <p className="mt-1 text-[11px] text-start text-muted-foreground">
-                    Minimum 10 characters.
-                </p>
-
-                <div className="mt-3 rounded-md bg-success/10 px-3 py-3 text-xs leading-[18px] text-foreground">
-                    The student gets the credit back and can book again straight
-                    away. Both are told, with your note. The slot reopens, so
-                    other students can book it.
-                </div>
-                {(validationError || error) && (
-                    <p role="alert" className="mt-2 text-xs text-destructive">
-                        {validationError || error}
-                    </p>
-                )}
-                <div className="mt-3 flex justify-end gap-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        disabled={submitting}
-                        onClick={() => onOpenChange(false)}
-                        className="h-9 border-border bg-background px-3 text-xs"
-                    >
-                        Keep session
-                    </Button>
-                    <Button
-                        type="button"
-                        disabled={submitting}
-                        onClick={() => void submit()}
-                        className="h-9 bg-destructive px-3 text-xs text-destructive-foreground hover:bg-destructive-dark"
-                    >
-                        {submitting ? 'Cancelling…' : 'Cancel session'}
-                    </Button>
-                </div>
-            </DialogContent>
-        </Dialog>
-    )
 }
