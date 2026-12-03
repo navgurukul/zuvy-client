@@ -25,14 +25,9 @@ import { useMentorSessionDetails } from '@/app/[admin]/hooks/useMentorSessionDet
 import { toast } from '@/components/ui/use-toast'
 import { POSITION } from '@/utils/constant'
 import { getMentorSessionAttendanceLabel } from '@/utils/mentorSessionAttendance'
+import { getLiveJoinStatusDisplay, getLiveParticipantPresence, LIVE_TONE_CLASSES } from '@/utils/liveMentorSessionStatus'
+import { useAdminJoinMentorSession } from '@/app/[admin]/hooks/useAdminJoinMentorSession'
 import { getCourseData, getUser } from '@/store/store'
-
-const toneStyles: Record<string, string> = {
-  red: 'border-red-300 ring-2 ring-red-100 dark:ring-red-900/40',
-  amber: 'border-amber-300 ring-2 ring-amber-100 dark:ring-amber-900/40',
-  green: 'border-border',
-  blue: 'border-border',
-}
 
 function MentorshipPageSkeleton() {
   return (
@@ -99,37 +94,40 @@ function toBooking(session: OrganizationMentorSession): MentorshipBooking {
   }
 }
 
-/** Derive tone, label, and time strings from a live session */
+/**
+ * Card status from the server's joinStatus, and each person's line from joined /
+ * inMeeting / leftAt. Never from notJoined: it only fills 5 min after the start.
+ */
 function getLiveCardProps(session: CourseLiveMentorSession) {
-  const state = (session.lifecycleState ?? '').toUpperCase()
-  const isStartingSoon = state === 'STARTING_SOON' || session.phase === 'starting_soon'
-  const mentorJoined = Boolean(session.mentor.joinedAt) && !session.notJoined.includes('mentor')
-  const studentJoined = Boolean(session.student.joinedAt) && !session.notJoined.includes('student')
-
-  let tone: string
-  let statusLabel: string
-  if (!mentorJoined && studentJoined) { tone = 'red'; statusLabel = 'Mentor not joined' }
-  else if (mentorJoined && !studentJoined) { tone = 'amber'; statusLabel = 'Student not joined' }
-  else if (isStartingSoon) { tone = 'blue'; statusLabel = 'Starting soon' }
-  else { tone = 'green'; statusLabel = 'In progress' }
+  const { status, label: statusLabel, tone } = getLiveJoinStatusDisplay(session)
+  const mentorPresence = getLiveParticipantPresence(session.mentor)
+  const studentPresence = getLiveParticipantPresence(session.student)
+  // Nudge whoever isn't in the call, once the session has started and until it ends
+  const canNudge = status !== 'starting_soon' && status !== 'ended'
 
   const slotStart = new Date(session.slotStart)
   const slotEnd = new Date(session.slotEnd)
-  const minutesAgo = Math.floor((Date.now() - slotStart.getTime()) / 60_000)
+  const minutesAgo = session.minutesSinceStart ?? Math.floor((Date.now() - slotStart.getTime()) / 60_000)
   const started = minutesAgo < 0 ? `Starts in ${Math.abs(minutesAgo)} min` : `Started ${minutesAgo} min ago`
   const fmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
   const time = `${fmt.format(slotStart)}–${fmt.format(slotEnd)}`
 
   const initials = (name: string) => name.split(' ').map((n) => n[0] ?? '').join('').slice(0, 2).toUpperCase()
 
-  return { tone, statusLabel, started, time, mentorJoined, studentJoined, initials }
-}
-
-/** "Joined 9:05 AM", or just "Joined" when the API has no valid joinedAt (formatting an Invalid Date throws) */
-function formatJoinedLabel(joinedAt?: string | null) {
-  const date = joinedAt ? new Date(joinedAt) : null
-  if (!date || Number.isNaN(date.getTime())) return 'Joined'
-  return `Joined ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(date)}`
+  return {
+    status,
+    tone,
+    statusLabel,
+    started,
+    time,
+    mentorPresence,
+    studentPresence,
+    nudgeMentor: canNudge && mentorPresence.presence !== 'in_meeting',
+    nudgeStudent: canNudge && studentPresence.presence !== 'in_meeting',
+    // Cancel needs attention states; a session in progress or ended is left alone
+    canCancel: status !== 'in_progress' && status !== 'ended',
+    initials,
+  }
 }
 
 /**
@@ -255,6 +253,9 @@ export default function MentorshipPage() {
 
   // Live Now — real API (orgId required, bootcampId scopes to this course)
   const { sessions: liveSessions, total: liveTotal, needsAttentionCount, loading: liveLoadingFinal, stale: liveStaleFinal, refetch: refetchLive } = useCourseLiveMentorSessions(organizationId, courseId)
+
+  // Admins join through a registered Zoom link (no registration form / waiting room)
+  const { joinSession, joiningBookingId } = useAdminJoinMentorSession(courseId)
 
   const [liveRefreshedAt, setLiveRefreshedAt] = useState('')
   const [copiedEmailKey, setCopiedEmailKey] = useState<string | null>(null)
@@ -449,11 +450,12 @@ export default function MentorshipPage() {
             <div className="max-h-[500px] overflow-y-auto pr-1 scrollbar-thin">
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {liveSessions.map((session) => {
-                const { tone, statusLabel, started, time, mentorJoined, studentJoined, initials } = getLiveCardProps(session)
-                const dotColor = tone === 'red' ? 'text-red-500' : tone === 'amber' ? 'text-amber-500' : tone === 'green' ? 'text-green-600' : 'text-sky-500'
-                const labelColor = tone === 'red' ? 'text-red-600' : tone === 'amber' ? 'text-amber-600' : tone === 'green' ? 'text-green-700' : 'text-sky-600'
+                const { tone, statusLabel, started, time, mentorPresence, studentPresence, nudgeMentor, nudgeStudent, canCancel, initials } = getLiveCardProps(session)
+                const toneClasses = LIVE_TONE_CLASSES[tone]
+                const dotColor = toneClasses.dot
+                const labelColor = toneClasses.label
                 return (
-                  <article key={session.bookingId} className={`rounded-lg border bg-card p-3 ${toneStyles[tone]}`}>
+                  <article key={session.bookingId} className={`rounded-lg border bg-card p-3 ${toneClasses.card}`}>
 
                     {/* Row 1 — status + elapsed */}
                     <div className="flex items-center justify-between gap-1">
@@ -472,9 +474,9 @@ export default function MentorshipPage() {
                     {/* Person rows */}
                     <div className="mt-2 space-y-1.5">
                       {([
-                        { person: session.mentor, role: 'Mentor', joined: mentorJoined, avatarClass: 'bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-400' },
-                        { person: session.student, role: 'Student', joined: studentJoined, avatarClass: 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-400' },
-                      ] as const).map(({ person, role, joined, avatarClass }) => (
+                        { person: session.mentor, role: 'Mentor', presence: mentorPresence, avatarClass: 'bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-400' },
+                        { person: session.student, role: 'Student', presence: studentPresence, avatarClass: 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-400' },
+                      ] as const).map(({ person, role, presence, avatarClass }) => (
                         <div key={person.id} className="flex items-start gap-1.5">
                           <Avatar className="mt-0.5 h-5 w-5 shrink-0">
                             <AvatarFallback className={`text-[8px] font-bold ${avatarClass}`}>{initials(person.name)}</AvatarFallback>
@@ -484,8 +486,8 @@ export default function MentorshipPage() {
                               <span className="truncate text-xs font-semibold text-foreground">{person.name}</span>
                               <span className="shrink-0 text-[10px] text-muted-foreground">· {role}</span>
                             </div>
-                            <p className={`text-left text-[10px] leading-tight ${joined ? 'text-muted-foreground' : role === 'Mentor' ? 'font-medium text-red-500' : 'font-medium text-amber-500'}`}>
-                              {joined ? formatJoinedLabel(person.joinedAt) : 'Not joined yet'}
+                            <p className={`text-left text-[10px] leading-tight ${presence.presence === 'in_meeting' ? 'text-muted-foreground' : presence.presence === 'left' ? 'font-medium text-amber-600' : role === 'Mentor' ? 'font-medium text-red-500' : 'font-medium text-amber-500'}`}>
+                              {presence.label}
                             </p>
                           </div>
                         </div>
@@ -496,14 +498,11 @@ export default function MentorshipPage() {
                     <div className="mt-2.5 flex items-center gap-1.5">
                       <Button
                         size="sm"
-                        disabled={!session.hostMeetingLink && !session.meetingLink}
+                        disabled={!session.meetingLink || joiningBookingId === session.bookingId}
                         className="h-6 bg-[#28622f] px-2.5 text-[11px] font-medium hover:bg-[#204f26]"
-                        onClick={() => {
-                          const meetingLink = session.hostMeetingLink || session.meetingLink
-                          if (meetingLink) window.open(meetingLink, '_blank')
-                        }}
+                        onClick={() => void joinSession(session.bookingId)}
                       >
-                        Join session
+                        {joiningBookingId === session.bookingId ? 'Joining…' : 'Join session'}
                       </Button>
                       <Button
                         size="sm"
@@ -514,17 +513,17 @@ export default function MentorshipPage() {
                       >
                         {detailsLoadingId === session.bookingId ? 'Opening…' : 'Details'}
                       </Button>
-                      {!mentorJoined && (
+                      {nudgeMentor && (
                         <Button size="sm" variant="outline" className="h-6 w-[136px] shrink-0 justify-center bg-white px-2 text-[11px]" onClick={() => copyEmail(session.mentor.email, `${session.bookingId}:mentor`)}>
                           <Mail className="mr-1 h-3 w-3" />{copiedEmailKey === `${session.bookingId}:mentor` ? 'Copied!' : 'Copy Mentor email'}
                         </Button>
                       )}
-                      {!studentJoined && (
+                      {nudgeStudent && (
                         <Button size="sm" variant="outline" className="h-6 w-[136px] shrink-0 justify-center bg-white px-2 text-[11px]" onClick={() => copyEmail(session.student.email, `${session.bookingId}:student`)}>
                           <Mail className="mr-1 h-3 w-3" />{copiedEmailKey === `${session.bookingId}:student` ? 'Copied!' : 'Copy Student email'}
                         </Button>
                       )}
-                      {tone !== 'green' && (
+                      {canCancel && (
                         <Button
                           size="sm"
                           variant="outline"

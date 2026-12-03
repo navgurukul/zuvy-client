@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { api } from '@/utils/axios.config'
+import type { LiveJoinStatus } from '@/utils/liveMentorSessionStatus'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -9,24 +10,35 @@ export interface LiveSessionParticipant {
   id: string
   name: string
   email: string
+  /** Ever joined this session */
+  joined: boolean
+  /** In the meeting right now (from Zoom join/leave events) */
+  inMeeting: boolean
+  /** First join */
   joinedAt: string | null
+  /** Last leave; set when not in the meeting */
+  leftAt: string | null
 }
 
 export interface LiveMentorSession {
   bookingId: number
   bootcampId: number
   bootcampName: string
+  batchName?: string | null
   topic: string | null
   slotStart: string
   slotEnd: string
   phase: string
+  /** Card status: drives the label and colour (see getLiveJoinStatusDisplay) */
+  joinStatus: LiveJoinStatus
+  /** Minutes since start on the server clock; null before the start */
+  minutesSinceStart?: number | null
   lifecycleState: string
-  /** Participant join link */
+  /** Participant join link (admins join through POST .../join-link instead) */
   meetingLink: string | null
-  /** Host/admin join link (Zoom ZAK token) */
-  hostMeetingLink: string | null
   mentor: LiveSessionParticipant
   student: LiveSessionParticipant
+  /** Never-joined people, 5+ min after the start: for the attention filter and counts only */
   needsAttention: boolean
   notJoined: string[]
 }

@@ -2,30 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '@/utils/axios.config'
+import type { LiveMentorSession, LiveSessionParticipant } from '@/app/[admin]/hooks/useLiveMentorSessions'
 
-export interface CourseLiveSessionParticipant {
-    id: string
-    name: string
-    email: string
-    joinedAt: string | null
-}
-
-export interface CourseLiveMentorSession {
-    bookingId: number
-    bootcampId: number
-    bootcampName: string
-    topic: string | null
-    slotStart: string
-    slotEnd: string
-    phase: string
-    lifecycleState: string
-    meetingLink: string | null
-    hostMeetingLink?: string | null
-    mentor: CourseLiveSessionParticipant
-    student: CourseLiveSessionParticipant
-    needsAttention: boolean
-    notJoined: string[]
-}
+/** Same shape as the org-level live sessions (the course route filters by bootcampId) */
+export type CourseLiveSessionParticipant = LiveSessionParticipant
+export type CourseLiveMentorSession = LiveMentorSession
 
 type CourseLiveSessionsResponse = {
     serverTime: string
