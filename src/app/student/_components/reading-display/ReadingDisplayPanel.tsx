@@ -95,12 +95,12 @@ const FOCUS_TOGGLES: ToggleOption[] = [
 
 const LISTEN_TOGGLES: ToggleOption[] = [
     { key: 'readAloud', title: 'Read aloud', description: 'Select any text to hear it read out' },
-    { key: 'captions', title: 'Captions and transcripts', description: 'On every video and recording' },
-    {
-        key: 'voiceCommands',
-        title: 'Voice commands',
-        description: 'Push-to-talk: hold V or select the mic',
-    },
+    // { key: 'captions', title: 'Captions and transcripts', description: 'On every video and recording' },
+    // {
+    //     key: 'voiceCommands',
+    //     title: 'Voice commands',
+    //     description: 'Push-to-talk: hold V or select the mic',
+    // },
 ]
 
 /* ------------------------------------------------------------------ */
@@ -349,11 +349,11 @@ const ReadingDisplayPanel = () => {
                                 <div>
                                     <h2
                                         id="reading-display-title"
-                                        className="text-xl font-bold text-foreground"
+                                        className="text-xl font-bold text-left text-foreground"
                                     >
                                         Reading &amp; display
                                     </h2>
-                                    <p className="mt-1 text-sm text-muted-foreground">
+                                    <p className="mt-1 text-left text-sm text-muted-foreground">
                                         Changes apply to every page straight away and are saved
                                         to your account.
                                     </p>
@@ -373,9 +373,9 @@ const ReadingDisplayPanel = () => {
                             </motion.div>
 
                             {/* Body */}
-                            <div className="flex-1 overflow-y-auto px-6 pb-8">
+                            <div className="flex-1  overflow-y-auto px-6 pb-8">
                                 {/* Quick start */}
-                                <motion.section variants={sectionVariants} className="pb-6">
+                                <motion.section variants={sectionVariants} className="pb-6 text-left">
                                     <SectionLabel>Quick start · pick any</SectionLabel>
                                     <div className="grid grid-cols-2 gap-3">
                                         {QUICK_STARTS.map((qs) => (
@@ -384,9 +384,9 @@ const ReadingDisplayPanel = () => {
                                                 selected={isQuickStartActive(qs)}
                                                 onClick={() => toggleQuickStart(qs)}
                                                 disabled={qs.comingSoon}
-                                                className="p-3"
+                                                className="p-3 "
                                             >
-                                                <span className="flex items-center gap-2">
+                                                <span className="flex flex-col items-start gap-1.5 text-smgap-2">
                                                     <span className="text-sm font-semibold text-foreground">
                                                         {qs.title}
                                                     </span>
@@ -407,7 +407,7 @@ const ReadingDisplayPanel = () => {
                                 <div className="border-t border-border" />
 
                                 {/* Text */}
-                                <motion.section variants={sectionVariants} className="py-6 space-y-5">
+                                <motion.section variants={sectionVariants} className="py-6 text-left  space-y-5">
                                     <SectionLabel>Text</SectionLabel>
 
                                     <div>
@@ -432,7 +432,7 @@ const ReadingDisplayPanel = () => {
                                     </div>
 
                                     <div className="flex items-center justify-between">
-                                        <p className="text-sm font-medium text-foreground">Text size</p>
+                                        <p className="text-sm font-medium text-foreground text-left">Text size</p>
                                         <div className="flex items-center gap-1">
                                             <OptionButton
                                                 selected={false}
@@ -496,7 +496,7 @@ const ReadingDisplayPanel = () => {
                                 <div className="border-t border-border" />
 
                                 {/* Page colour */}
-                                <motion.section variants={sectionVariants} className="py-6">
+                                <motion.section variants={sectionVariants} className="py-6 text-left">
                                     <SectionLabel>Page colour</SectionLabel>
                                     <div className="grid grid-cols-5 gap-2">
                                         {PAGE_SWATCHES.map((swatch) => (
@@ -524,7 +524,7 @@ const ReadingDisplayPanel = () => {
                                 <div className="border-t border-border" />
 
                                 {/* Focus */}
-                                <motion.section variants={sectionVariants} className="py-6 space-y-5">
+                                {/* <motion.section variants={sectionVariants} className="py-6 text-left space-y-5">
                                     <SectionLabel>Focus</SectionLabel>
                                     {FOCUS_TOGGLES.map((opt) => (
                                         <ToggleRow
@@ -534,12 +534,12 @@ const ReadingDisplayPanel = () => {
                                             onChange={(v) => update({ [opt.key]: v })}
                                         />
                                     ))}
-                                </motion.section>
+                                </motion.section> */}
 
                                 <div className="border-t border-border" />
 
                                 {/* Listen and speak */}
-                                <motion.section variants={sectionVariants} className="py-6 space-y-5">
+                                <motion.section variants={sectionVariants} className="py-6 text-left space-y-5">
                                     <SectionLabel>Listen and speak</SectionLabel>
                                     {LISTEN_TOGGLES.map((opt) => (
                                         <ToggleRow
