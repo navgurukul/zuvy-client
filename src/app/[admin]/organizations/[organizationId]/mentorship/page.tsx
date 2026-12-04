@@ -2,13 +2,16 @@
 
 import { useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { useParams, usePathname, useRouter } from 'next/navigation'
+import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation'
 import {
   CalendarDays, CheckCircle2, Download, AlertTriangle,
   UserRoundX, Video, CircleDot, ChevronDown, RefreshCw, Mail, VideoOff, ChevronRight,
 } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { DataTablePagination } from '@/app/_components/datatable/data-table-pagination'
+import { POSITION } from '@/utils/constant'
 import { useAdminMentorOverview } from '@/app/[admin]/hooks/useAdminMentorOverview'
 import type { OverviewCourse } from '@/app/[admin]/hooks/useAdminMentorOverview'
 import { useAdminMentorSessions } from '@/app/[admin]/hooks/useAdminMentorSessions'
@@ -198,11 +201,92 @@ function todayIST() {
   return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) // 'en-CA' gives YYYY-MM-DD
 }
 
+// ─── Date range presets (all days are YYYY-MM-DD in IST, as the API expects) ──
+
+/** 'day' = one day picked from the calendar (default: today) */
+type DateRangePreset = 'day' | 'last1m' | 'last3m' | 'all'
+
+const DATE_RANGE_LABEL: Record<Exclude<DateRangePreset, 'day'>, string> = {
+  last1m: 'Last 1 month',
+  last3m: 'Last 3 months',
+  all: 'All time',
+}
+
+/**
+ * The CSV export accepts at most this many days (server EXPORT_MAX_RANGE_DAYS) and has
+ * no "all" range, so "All time" downloads the widest window it allows. The sessions
+ * list has no cap: "All time" there is range=all.
+ */
+const EXPORT_MAX_RANGE_DAYS = 366
+/** The "All time" CSV reaches this far ahead, for upcoming sessions; the rest is the past */
+const ALL_TIME_UPCOMING_DAYS = 60
+
+const parseDay = (day: string) => {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d))
+}
+const toDay = (date: Date) => date.toISOString().slice(0, 10)
+
+function addDays(day: string, days: number) {
+  const date = parseDay(day)
+  date.setUTCDate(date.getUTCDate() + days)
+  return toDay(date)
+}
+
+/** Same day `months` earlier, clamped to the month's last day (31 Mar - 1 month = 28/29 Feb) */
+function subtractMonths(day: string, months: number) {
+  const date = parseDay(day)
+  const targetMonth = date.getUTCMonth() - months
+  const lastDayOfTarget = new Date(Date.UTC(date.getUTCFullYear(), targetMonth + 1, 0)).getUTCDate()
+  return toDay(new Date(Date.UTC(date.getUTCFullYear(), targetMonth, Math.min(date.getUTCDate(), lastDayOfTarget))))
+}
+
+/** "Today, 4 Dec" or "Wed, 2 Dec" */
+function fmtDayLabel(day: string, today: string) {
+  const date = parseDay(day)
+  const dayMonth = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(date)
+  if (day === today) return `Today, ${dayMonth}`
+  const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' }).format(date)
+  return `${weekday}, ${dayMonth}`
+}
+
+/**
+ * From/to days for a preset. "Last N months" end today. For "All time" this is the
+ * CSV window only (the export's 366-day maximum: the next 60 days plus the ~10 months
+ * before); the sessions list asks for range=all instead, with no date bound.
+ */
+function getDateRange(preset: DateRangePreset, day: string, today: string) {
+  switch (preset) {
+    case 'last1m': return { from: subtractMonths(today, 1), to: today }
+    case 'last3m': return { from: subtractMonths(today, 3), to: today }
+    case 'all': {
+      const to = addDays(today, ALL_TIME_UPCOMING_DAYS)
+      return { from: addDays(to, -(EXPORT_MAX_RANGE_DAYS - 1)), to }
+    }
+    case 'day':
+    default:       return { from: day, to: day }
+  }
+}
+
+/** "3 Feb 2026" for a YYYY-MM-DD day */
+function fmtFullDay(day: string) {
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(parseDay(day))
+}
+
+/** "Fri 27 Nov" for a session's start, used when the table spans several days */
+function fmtSessionDay(iso: string) {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime())
+    ? ''
+    : new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' }).format(date)
+}
+
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function OrganizationMentorshipPage() {
   const { organizationId } = useParams<{ organizationId: string }>()
   const pathname  = usePathname()
+  const router    = useRouter()
   const role      = pathname.split('/')[1] || 'admin'
   const { user }  = getUser()
   const orgId     = organizationId || String(user?.orgId ?? '')
@@ -214,11 +298,43 @@ export default function OrganizationMentorshipPage() {
   const [selectedCourseId,  setSelectedCourseId]  = useState<number | null>(null)
   const [attentionFilter,   setAttentionFilter]   = useState(false)
   const [tableOffset,       setTableOffset]       = useState(0)
-  const TABLE_LIMIT = 50
+  // Page size and page come from the URL (?limit=&page=), like the course Bookings
+  // table; DataTablePagination reads and writes them and reports the offset.
+  const searchParams = useSearchParams()
+  const tableLimit = Number(searchParams.get('limit') || POSITION) || Number(POSITION)
+  /** Back to page 1 after a filter change (course, day or period) */
+  const resetTablePage = () => {
+    setTableOffset(0)
+    if ((searchParams.get('page') ?? '1') === '1') return
+    const params = new URLSearchParams(searchParams.toString())
+    params.set('page', '1')
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false })
+  }
 
   // ── Date state ──────────────────────────────────────────────────────────────
+  // `date` is the day picked from the calendar (default today); `rangePreset`
+  // switches the table, the session counts and the CSV to a longer period.
   const defaultDate = todayIST()
   const [date, setDate] = useState(defaultDate)
+  const [rangePreset, setRangePreset] = useState<DateRangePreset>('day')
+  const isDayView = rangePreset === 'day'
+  const dateRange = useMemo(() => getDateRange(rangePreset, date, defaultDate), [rangePreset, date, defaultDate])
+  const periodLabel = isDayView ? fmtDayLabel(date, defaultDate) : DATE_RANGE_LABEL[rangePreset]
+  const isTodayView = isDayView && date === defaultDate
+
+  // The calendar opens only from its icon (a hidden native date input does the picking)
+  const dateInputRef = useRef<HTMLInputElement>(null)
+  const openDatePicker = () => {
+    const input = dateInputRef.current
+    if (!input) return
+    try {
+      if (typeof input.showPicker === 'function') input.showPicker()
+      else input.click()
+    } catch {
+      input.focus()
+      input.click()
+    }
+  }
 
   // ── Overview — unfiltered, always all courses (for the course pills) ─────────
   const {
@@ -244,9 +360,12 @@ export default function OrganizationMentorshipPage() {
     refetch: refetchSessions,
   } = useAdminMentorSessions({
     orgId,
-    date,
+    // One day or a period (YYYY-MM-DD in IST); "All time" is range=all, with no date bound
+    ...(rangePreset === 'all'
+      ? { range: 'all' as const }
+      : { from: dateRange.from, to: dateRange.to }),
     bootcampId: selectedCourseId ?? undefined,
-    limit:  TABLE_LIMIT,
+    limit:  tableLimit,
     offset: tableOffset,
   })
 
@@ -278,22 +397,36 @@ export default function OrganizationMentorshipPage() {
   // attentionSessions comes directly from the hook (needsAttention === true filtered there)
   const displayedLive = attentionFilter ? attentionSessions : visibleLiveSessions
 
-  // Stats — from the filtered overview (or all-courses if no filter)
-  const stats = {
-    sessionsToday:    activeOverview?.stats.sessionsToday    ?? 0,
-    liveNow:          activeOverview?.stats.liveNow          ?? liveTotal,
-    needAttentionNow: activeOverview?.stats.needAttentionNow ?? needsAttentionCount,
-    completedToday:   activeOverview?.stats.completedToday   ?? counts.completed,
-    noShowsToday:     activeOverview?.stats.noShowsToday     ?? counts.no_show,
-  }
+  // Stats — one day: from the overview (filtered by course when one is picked).
+  // A longer period: sessions / completed / no-shows come from the table's counts
+  // for that period (the overview only counts single days). Live now and Need
+  // attention are always right now.
+  const stats = isDayView
+    ? {
+        sessions:         activeOverview?.stats.sessionsToday    ?? 0,
+        liveNow:          activeOverview?.stats.liveNow          ?? liveTotal,
+        needAttentionNow: activeOverview?.stats.needAttentionNow ?? needsAttentionCount,
+        completed:        activeOverview?.stats.completedToday   ?? counts.completed,
+        noShows:          activeOverview?.stats.noShowsToday     ?? counts.no_show,
+      }
+    : {
+        sessions:         counts.all,
+        liveNow:          activeOverview?.stats.liveNow          ?? liveTotal,
+        needAttentionNow: activeOverview?.stats.needAttentionNow ?? needsAttentionCount,
+        completed:        counts.completed,
+        noShows:          counts.no_show,
+      }
+  const periodStatsLoading = isDayView ? overviewLoading : sessionsLoading
+  const statSuffix = isTodayView ? ' today' : ''
 
   const { downloadCsv: exportCsv, exporting, error: exportError } = useAdminMentorExport()
 
   // ── CSV download — calls the export API (all pages, server-ordered columns) ──
+  // Same window as the table; for "All time", the export's widest window (labelled on the page)
   const downloadCsv = () => exportCsv({
     orgId,
-    from: date,
-    to:   date,
+    from: dateRange.from,
+    to:   dateRange.to,
     ...(selectedCourseId ? { bootcampId: selectedCourseId } : {}),
   })
 
@@ -311,20 +444,71 @@ export default function OrganizationMentorshipPage() {
             </p>
           </div>
           <div className="flex gap-2">
-            {/* Date picker */}
-            <label className="relative flex h-9 items-center gap-2 rounded-md border border-[#e7e1da] bg-white px-3 text-xs">
-              <CalendarDays className="h-4 w-4" />
+            {/* Date: the calendar icon picks a day; the dropdown picks a period */}
+            <div className="relative flex h-9 items-center rounded-md border border-[#ebe6e0] bg-[#fbfaf8] text-sm text-[#212c26]">
+              <button
+                type="button"
+                aria-label="Pick a day from the calendar"
+                title="Pick a day"
+                onClick={openDatePicker}
+                className="flex h-full items-center rounded-l-md pl-3 pr-2 text-[#506259] hover:text-[#212c26] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2b5e2b]"
+              >
+                <CalendarDays className="h-4 w-4" />
+              </button>
+              {/* Never clicked directly (pointer-events-none): it only anchors the native calendar */}
               <input
+                ref={dateInputRef}
                 type="date"
+                tabIndex={-1}
+                aria-hidden="true"
                 value={date}
+                max={addDays(defaultDate, 365)}
                 onChange={(e) => {
                   setDate(e.target.value || defaultDate)
-                  setTableOffset(0)
+                  setRangePreset('day')
+                  resetTablePage()
                 }}
-                className="bg-transparent outline-none"
+                className="pointer-events-none absolute bottom-0 left-0 h-0 w-0 opacity-0"
               />
-            </label>
-            <Button variant="outline" size="sm" className="h-9 bg-white text-xs" onClick={downloadCsv} disabled={exporting}>
+              <Select
+                value={isDayView ? (isTodayView ? 'today' : 'day') : rangePreset}
+                onValueChange={(value) => {
+                  if (value === 'today') {
+                    setDate(defaultDate)
+                    setRangePreset('day')
+                  } else if (value !== 'day') {
+                    setRangePreset(value as DateRangePreset)
+                  }
+                  resetTablePage()
+                }}
+              >
+                <SelectTrigger
+                  aria-label="Date range"
+                  className="h-full min-w-[150px] gap-2 rounded-l-none border-0 bg-transparent pl-1.5 pr-3 text-sm font-normal shadow-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2b5e2b] [&>span]:text-sm"
+                >
+                  <SelectValue>{periodLabel}</SelectValue>
+                </SelectTrigger>
+                {/* Item labels are <span>s, which globals.css would size at 16px */}
+                <SelectContent align="end" className="[&_span]:text-sm">
+                  <SelectItem value="today">Today</SelectItem>
+                  {/* A day picked from the calendar shows here while it's selected */}
+                  {isDayView && !isTodayView && <SelectItem value="day">{periodLabel}</SelectItem>}
+                  <SelectItem value="last1m">{DATE_RANGE_LABEL.last1m}</SelectItem>
+                  <SelectItem value="last3m">{DATE_RANGE_LABEL.last3m}</SelectItem>
+                  <SelectItem value="all">{DATE_RANGE_LABEL.all}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 bg-white text-xs"
+              onClick={downloadCsv}
+              disabled={exporting}
+              title={rangePreset === 'all'
+                ? `Downloads ${fmtFullDay(dateRange.from)} – ${fmtFullDay(dateRange.to)} (one export can include at most 366 days)`
+                : undefined}
+            >
               <Download className={`mr-2 h-4 w-4 ${exporting ? 'animate-spin' : ''}`} />
               {exporting ? 'Exporting…' : 'Download CSV'}
             </Button>
@@ -339,7 +523,7 @@ export default function OrganizationMentorshipPage() {
           <span className="mr-1 text-slate-600">Course</span>
           {/* "All courses" pill */}
           <button
-            onClick={() => { setSelectedCourseId(null); setTableOffset(0) }}
+            onClick={() => { setSelectedCourseId(null); resetTablePage() }}
             className={`rounded-full border px-3 py-2 transition-colors
               ${selectedCourseId === null
                 ? 'border-[#28622f] bg-[#28622f] font-semibold text-white'
@@ -351,7 +535,7 @@ export default function OrganizationMentorshipPage() {
           {courseOptions.map((course) => (
             <button
               key={course.id}
-              onClick={() => { setSelectedCourseId(course.id); setTableOffset(0) }}
+              onClick={() => { setSelectedCourseId(course.id); resetTablePage() }}
               className={`rounded-full border px-3 py-2 transition-colors
                 ${selectedCourseId === course.id
                   ? 'border-[#28622f] bg-[#28622f] font-semibold text-white'
@@ -363,13 +547,13 @@ export default function OrganizationMentorshipPage() {
         </section>
 
         {/* ── Stat cards ── */}
-        <section aria-label="Today's summary" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        <section aria-label={`Summary · ${periodLabel}`} className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
           {[
-            { label: 'Sessions today',    value: overviewLoading ? '…' : stats.sessionsToday,    Icon: CalendarDays,  color: 'text-green-800', alert: false },
-            { label: 'Live now',          value: liveLoading     ? '…' : stats.liveNow,           Icon: Video,         color: 'text-blue-600',  alert: false },
-            { label: 'Need attention now',value: liveLoading     ? '…' : stats.needAttentionNow,  Icon: AlertTriangle, color: 'text-red-600',   alert: true  },
-            { label: 'Completed today',   value: overviewLoading ? '…' : stats.completedToday,   Icon: CheckCircle2,  color: 'text-green-600', alert: false },
-            { label: 'No-shows today',    value: overviewLoading ? '…' : stats.noShowsToday,     Icon: UserRoundX,    color: 'text-slate-600', alert: false },
+            { label: `Sessions${statSuffix}`,  value: periodStatsLoading ? '…' : stats.sessions,         Icon: CalendarDays,  color: 'text-green-800', alert: false },
+            { label: 'Live now',               value: liveLoading        ? '…' : stats.liveNow,          Icon: Video,         color: 'text-blue-600',  alert: false },
+            { label: 'Need attention now',     value: liveLoading        ? '…' : stats.needAttentionNow, Icon: AlertTriangle, color: 'text-red-600',   alert: true  },
+            { label: `Completed${statSuffix}`, value: periodStatsLoading ? '…' : stats.completed,        Icon: CheckCircle2,  color: 'text-green-600', alert: false },
+            { label: `No-shows${statSuffix}`,  value: periodStatsLoading ? '…' : stats.noShows,          Icon: UserRoundX,    color: 'text-slate-600', alert: false },
           ].map(({ label, value, Icon, color, alert }) => (
             <article
               key={label}
@@ -584,7 +768,15 @@ export default function OrganizationMentorshipPage() {
         {/* ── Sessions table ── */}
         <section className="overflow-hidden rounded-lg border border-[#e7e1da] bg-white">
           <div className="flex items-center justify-between px-4 pb-3 pt-4">
-            <h2 className="text-sm font-semibold">Today&apos;s sessions</h2>
+            <h2 className="text-sm font-semibold">
+              {isTodayView ? "Today's sessions" : `Sessions · ${periodLabel}`}
+              {/* The table is every session; the CSV export is capped at 366 days, so say what it covers */}
+              {rangePreset === 'all' && (
+                <span className="ml-2 text-xs font-normal text-slate-500">
+                  CSV covers {fmtFullDay(dateRange.from)} – {fmtFullDay(dateRange.to)}
+                </span>
+              )}
+            </h2>
             <CourseBookingsButton
               selectedCourseId={selectedCourseId}
               courseOptions={courseOptions}
@@ -601,7 +793,7 @@ export default function OrganizationMentorshipPage() {
             <table className="w-full min-w-[1000px] text-left text-xs">
               <thead className="border-b border-[#eee9e3] text-slate-600">
                 <tr>
-                  {['Time', 'Course', 'Batch', 'Mentor', 'Student', 'Credits', 'Status', 'Attendance', ''].map((h) => (
+                  {[isDayView ? 'Time' : 'Date and time', 'Course', 'Batch', 'Mentor', 'Student', 'Credits', 'Status', 'Attendance', ''].map((h) => (
                     <th key={h} className="px-3.5 py-3 font-medium">{h}</th>
                   ))}
                 </tr>
@@ -643,7 +835,11 @@ export default function OrganizationMentorshipPage() {
                   return (
                     <tr key={row.bookingId} className="border-b border-[#eee9e3] last:border-0 hover:bg-slate-50">
                       <td className="whitespace-nowrap px-3.5 py-3.5 font-medium">
-                        {fmtTimeRange(row.slotStart, row.slotEnd)}
+                        {/* Over several days, each row needs its date too */}
+                        {!isDayView && <div>{fmtSessionDay(row.slotStart)}</div>}
+                        <div className={isDayView ? '' : 'mt-0.5 text-[11px] font-normal text-slate-500'}>
+                          {fmtTimeRange(row.slotStart, row.slotEnd)}
+                        </div>
                       </td>
                       <td className="px-3.5 py-3.5">{row.courseName}</td>
                       <td className="px-3.5 py-3.5 text-slate-500">{row.batchName ?? '—'}</td>
@@ -687,31 +883,19 @@ export default function OrganizationMentorshipPage() {
             </table>
           </div>
 
-          {/* Pagination */}
-          <div className="flex items-center justify-between border-t border-[#eee9e3] px-4 py-3 text-xs text-slate-500">
-            <span>
+          {/* Pagination: server-side (limit/offset/total), same bar as the course Bookings table */}
+          <div className="border-t border-[#eee9e3] px-4 pb-2 pt-3">
+            <span className="text-[13px] text-slate-500">
               {tableTotal > 0
-                ? `Showing ${tableOffset + 1}–${Math.min(tableOffset + TABLE_LIMIT, tableTotal)} of ${tableTotal}`
+                ? `Showing ${Math.min(tableOffset + 1, tableTotal)}–${Math.min(tableOffset + tableLimit, tableTotal)} of ${tableTotal}`
                 : `Showing ${tableSessions.length} session${tableSessions.length !== 1 ? 's' : ''}`}
             </span>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={sessionsLoading || tableOffset === 0}
-                onClick={() => setTableOffset(Math.max(0, tableOffset - TABLE_LIMIT))}
-              >
-                Previous
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={sessionsLoading || tableSessions.length < TABLE_LIMIT || tableOffset + TABLE_LIMIT >= tableTotal}
-                onClick={() => setTableOffset(tableOffset + TABLE_LIMIT)}
-              >
-                Next
-              </Button>
-            </div>
+            <DataTablePagination
+              totalStudents={tableTotal}
+              lastPage={Math.max(1, Math.ceil(tableTotal / tableLimit))}
+              pages={Math.max(1, Math.ceil(tableTotal / tableLimit))}
+              fetchStudentData={setTableOffset}
+            />
           </div>
         </section>
       </div>
