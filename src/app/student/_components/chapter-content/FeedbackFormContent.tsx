@@ -153,14 +153,6 @@ const FeedbackFormContent: React.FC<FeedbackFormContentProps> = ({
                     <h5 className="font-semibold">
                         {chapterDetails.title || 'Module 2 Feedback'}
                     </h5>
-                    <Button
-                        type="submit"
-                        form={formId}
-                        disabled={isCompleted}
-                        className="shrink-0 bg-primary hover:bg-primary-dark text-primary-foreground px-6"
-                    >
-                        {isCompleted ? 'Submitted ✓' : 'Submit'}
-                    </Button>
                 </div>
                 <ScrollArea className={`${isMobile ? 'h-[70vh]' : 'h-[75vh]'}`}  >
                 <form
@@ -177,6 +169,16 @@ const FeedbackFormContent: React.FC<FeedbackFormContentProps> = ({
                 <p className={`text-md text-muted-foreground ${isCareerTour ? 'hidden' : ''}`}>
                     Share your feedback about this module to help us improve.
                 </p>
+            </div>
+
+            <div className="sticky top-0 z-10 ml-auto -mb-10 w-fit">
+                <Button
+                    type="submit"
+                    disabled={isCompleted}
+                    className="shrink-0 bg-primary hover:bg-primary-dark text-primary-foreground mr-4 px-6"
+                >
+                    {isCompleted ? 'Submitted ✓' : 'Submit'}
+                </Button>
             </div>
 
             <div className="space-y-8 ">
