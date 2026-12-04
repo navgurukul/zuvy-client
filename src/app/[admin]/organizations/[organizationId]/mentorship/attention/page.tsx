@@ -73,10 +73,10 @@ function PersonCard({
   // From joined / inMeeting / leftAt (not notJoined, which only fills 5 min in)
   const { presence, label: presenceLabel } = getLiveParticipantPresence(person)
   const inMeeting = presence === 'in_meeting'
-  const avatarBg = role === 'MENTOR' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'
+  const avatarBg = role === 'MENTOR' ? 'bg-green-100 dark:bg-green-950/60 text-green-700 dark:text-green-300' : 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
   const border   = late
-    ? (role === 'MENTOR' ? 'border-red-200 bg-red-50' : 'border-amber-200 bg-amber-50')
-    : 'border-slate-200 bg-white'
+    ? (role === 'MENTOR' ? 'border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/50' : 'border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/60')
+    : 'border-slate-200 dark:border-border bg-white dark:bg-card'
   const mins = waitingMinutes(inMeeting ? person.joinedAt : null, slotStart)
 
   return (
@@ -85,22 +85,22 @@ function PersonCard({
         {initials(person.name)}
       </span>
       <div className="min-w-0 text-left">
-        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{role}</p>
-        <p className="text-sm font-semibold text-slate-900">{person.name}</p>
+        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-muted-foreground">{role}</p>
+        <p className="text-sm font-semibold text-slate-900 dark:text-foreground">{person.name}</p>
         {inMeeting ? (
-          <p className="text-xs text-green-600">
+          <p className="text-xs text-green-600 dark:text-green-400">
             {presenceLabel}
             {/* In the call while the other person is late */}
-            {!late && <span className="ml-1 text-slate-500">· waiting {mins} min</span>}
+            {!late && <span className="ml-1 text-slate-500 dark:text-muted-foreground">· waiting {mins} min</span>}
           </p>
         ) : presence === 'left' ? (
-          <p className="text-xs font-semibold text-amber-600">{presenceLabel}</p>
+          <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">{presenceLabel}</p>
         ) : (
-          <p className={`text-xs font-semibold ${role === 'MENTOR' ? 'text-red-600' : 'text-amber-600'}`}>
+          <p className={`text-xs font-semibold ${role === 'MENTOR' ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400'}`}>
             {presenceLabel}
           </p>
         )}
-        <p className="text-[11px] text-slate-400">{person.email}</p>
+        <p className="text-[11px] text-slate-400 dark:text-muted-foreground">{person.email}</p>
       </div>
     </div>
   )
@@ -120,7 +120,7 @@ function SessionCard({ session }: { session: LiveMentorSession }) {
   // Who is waiting vs who is late
   const bothLate    = mentorLate && studentLate
   const lateLabel   = bothLate ? 'both late' : mentorLate ? 'mentor late' : 'student late'
-  const lateColor   = mentorLate ? 'text-red-700' : 'text-amber-600'
+  const lateColor   = mentorLate ? 'text-red-700 dark:text-red-300' : 'text-amber-600 dark:text-amber-400'
 
   // Badge: the server's joinStatus (same labels and colours as the Live now cards)
   const { label: badgeLabel, tone } = getLiveJoinStatusDisplay(session)
@@ -141,7 +141,7 @@ function SessionCard({ session }: { session: LiveMentorSession }) {
   const tip = getTip(session)
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm">
+    <div className="rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-card p-5 text-left shadow-sm">
       {/* Top row */}
       <div className="flex items-start justify-between gap-4">
         <div>
@@ -149,12 +149,12 @@ function SessionCard({ session }: { session: LiveMentorSession }) {
             <span className="h-1.5 w-1.5 rounded-full bg-current" />
             {badgeLabel}
           </span>
-          <h2 className="mt-2 text-[18px] font-bold text-slate-900">
+          <h2 className="mt-2 text-[18px] font-bold text-slate-900 dark:text-foreground">
             {bothLate
               ? `${session.mentor.name.split(' ')[0]} and ${session.student.name.split(' ')[0]} haven't joined`
               : `${waitingName} is waiting for ${lateName}`}
           </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-muted-foreground">
             {session.bootcampName} · {timeRange(session.slotStart, session.slotEnd)}
           </p>
         </div>
@@ -162,7 +162,7 @@ function SessionCard({ session }: { session: LiveMentorSession }) {
         {/* Minutes counter */}
         <div className="shrink-0 text-right">
           <span className={`text-[28px] font-extrabold leading-none ${lateColor}`}>{mins} min</span>
-          <p className="text-[11px] text-slate-400">{lateLabel}</p>
+          <p className="text-[11px] text-slate-400 dark:text-muted-foreground">{lateLabel}</p>
         </div>
       </div>
 
@@ -212,20 +212,20 @@ function SessionCard({ session }: { session: LiveMentorSession }) {
         <Button
           size="sm"
           variant="outline"
-          className="h-8 text-xs border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+          className="h-8 text-xs border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 hover:text-red-700 dark:hover:text-red-300"
         >
           Cancel session
         </Button>
 
         {tip && (
-          <span className="ml-auto hidden text-right text-[11px] text-slate-500 sm:block max-w-xs">
+          <span className="ml-auto hidden text-right text-[11px] text-slate-500 dark:text-muted-foreground sm:block max-w-xs">
             {tip}
           </span>
         )}
       </div>
 
       {/* Tip on mobile */}
-      {tip && <p className="mt-2 text-[11px] text-slate-500 sm:hidden">{tip}</p>}
+      {tip && <p className="mt-2 text-[11px] text-slate-500 dark:text-muted-foreground sm:hidden">{tip}</p>}
     </div>
   )
 }
@@ -256,13 +256,13 @@ export default function AttentionPage() {
     secondsAgo < 60 ? `${secondsAgo} s ago` : `${Math.floor(secondsAgo / 60)} min ago`
 
   return (
-    <main className="min-h-screen w-full bg-[#fbfaf8] px-4 py-6 text-left text-[#17232b]">
+    <main className="min-h-screen w-full bg-[#fbfaf8] dark:bg-background px-4 py-6 text-left text-[#17232b] dark:text-foreground">
       <div className="mx-auto w-full max-w-none space-y-5">
 
         {/* Back link */}
         <Link
           href={backHref}
-          className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800"
+          className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-muted-foreground hover:text-slate-800 dark:hover:text-foreground"
         >
           <ChevronLeft className="h-3.5 w-3.5" />
           Back to all of today
@@ -271,10 +271,10 @@ export default function AttentionPage() {
         {/* Page header */}
         <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h1 className="text-[26px] font-extrabold leading-tight text-slate-900">
+            <h1 className="text-[26px] font-extrabold leading-tight text-slate-900 dark:text-foreground">
               {loading ? '…' : `${attentionSessions.length} sessions need attention`}
             </h1>
-            <p className="mt-1 text-[13px] text-slate-500">
+            <p className="mt-1 text-[13px] text-slate-500 dark:text-muted-foreground">
               Live sessions where the mentor or student hasn&apos;t joined 5+ minutes after start.{' '}
               {!loading && `Updated ${updatedText}.`}
             </p>
@@ -285,7 +285,7 @@ export default function AttentionPage() {
             <Button
               size="sm"
               variant="outline"
-              className="h-7 gap-1.5 text-xs bg-white"
+              className="h-7 gap-1.5 text-xs bg-white dark:bg-card"
               onClick={() => refetch()}
               disabled={loading}
             >
@@ -294,7 +294,7 @@ export default function AttentionPage() {
             </Button>
 
             <Link href={backHref}>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 dark:border-border bg-white dark:bg-card px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-muted">
                 Filter: Need attention
                 <X className="h-3 w-3" />
               </span>
@@ -304,21 +304,21 @@ export default function AttentionPage() {
 
         {/* Stale warning */}
         {stale && (
-          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+          <div className="rounded-md border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/60 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
             Last refresh failed — data may be out of date.
           </div>
         )}
 
         {/* Loading */}
         {loading && (
-          <p className="py-10 text-center text-sm text-slate-400">Loading sessions…</p>
+          <p className="py-10 text-center text-sm text-slate-400 dark:text-muted-foreground">Loading sessions…</p>
         )}
 
         {/* Empty state */}
         {!loading && attentionSessions.length === 0 && (
-          <div className="rounded-xl border border-slate-200 bg-white px-8 py-16 text-center">
-            <p className="text-sm font-semibold text-slate-700">No sessions need attention right now</p>
-            <p className="mt-1 text-xs text-slate-400">
+          <div className="rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-card px-8 py-16 text-center">
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">No sessions need attention right now</p>
+            <p className="mt-1 text-xs text-slate-400 dark:text-muted-foreground">
               All mentors and students have joined their live sessions.
             </p>
           </div>
@@ -335,7 +335,7 @@ export default function AttentionPage() {
 
         {/* Footer note */}
         {!loading && attentionSessions.length > 0 && (
-          <p className="text-[12px] text-slate-400">
+          <p className="text-[12px] text-slate-400 dark:text-muted-foreground">
             When a late person joins, the session drops out of this list on the next refresh,
             and the nav badge count goes down.
           </p>

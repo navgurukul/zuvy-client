@@ -63,7 +63,7 @@ function CourseBookingsButton({ selectedCourseId, courseOptions, role, orgId, re
     return (
       <Link
         href={courseHref(selectedCourseId)}
-        className="text-xs font-medium text-green-800 underline underline-offset-2"
+        className="text-xs font-medium text-green-800 dark:text-green-300 underline underline-offset-2"
       >
         Open course&apos;s full bookings →
       </Link>
@@ -75,19 +75,19 @@ function CourseBookingsButton({ selectedCourseId, courseOptions, role, orgId, re
     <div ref={ref} className="relative">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1 text-xs font-medium text-green-800 underline underline-offset-2"
+        className="flex items-center gap-1 text-xs font-medium text-green-800 dark:text-green-300 underline underline-offset-2"
       >
         Open a course&apos;s full bookings →
       </button>
 
       {open && (
-        <div className="absolute right-0 top-5 z-20 min-w-[220px] rounded-lg border border-[#e7e1da] bg-white shadow-lg">
-          <p className="border-b border-[#eee9e3] px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+        <div className="absolute right-0 top-5 z-20 min-w-[220px] rounded-lg border border-[#e7e1da] dark:border-border bg-white dark:bg-card shadow-lg">
+          <p className="border-b border-[#eee9e3] dark:border-border px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-muted-foreground">
             Select a course
           </p>
           <ul className="max-h-64 overflow-y-auto py-1">
             {courseOptions.length === 0 && (
-              <li className="px-3 py-2 text-xs text-slate-400">No courses found</li>
+              <li className="px-3 py-2 text-xs text-slate-400 dark:text-muted-foreground">No courses found</li>
             )}
             {courseOptions.map((course) => (
               <li key={course.id}>
@@ -96,10 +96,10 @@ function CourseBookingsButton({ selectedCourseId, courseOptions, role, orgId, re
                     setOpen(false)
                     router.push(courseHref(course.id))
                   }}
-                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-muted"
                 >
                   <span className="truncate">{course.name}</span>
-                  <ChevronRight className="h-3 w-3 shrink-0 text-slate-400" />
+                  <ChevronRight className="h-3 w-3 shrink-0 text-slate-400 dark:text-muted-foreground" />
                 </button>
               </li>
             ))}
@@ -487,26 +487,26 @@ export default function OrganizationMentorshipPage() {
 
   // ─────────────────────────────────────────────────────────────────────────────
   return (
-    <main className="min-h-full bg-[#fbfaf8] px-4 py-6 text-[#17232b] sm:px-6 lg:px-8">
+    <main className="min-h-full bg-[#fbfaf8] dark:bg-background px-4 py-6 text-[#17232b] dark:text-foreground sm:px-6 lg:px-8">
       <div className="mx-auto max-w-[1500px] space-y-[18px]">
 
         {/* ── Header ── */}
         <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <h1 className="text-[25px] text-left font-bold leading-tight">Mentorship</h1>
-            <p className="mt-1 text-[13px] text-slate-600">
+            <p className="mt-1 text-[13px] text-slate-600 dark:text-muted-foreground">
               All courses in your organisation with mentorship turned on.
             </p>
           </div>
           <div className="flex gap-2">
             {/* Date: the calendar icon picks a day; the dropdown picks a period */}
-            <div className="relative flex h-9 items-center rounded-md border border-[#ebe6e0] bg-[#fbfaf8] text-sm text-[#212c26]">
+            <div className="relative flex h-9 items-center rounded-md border border-[#ebe6e0] dark:border-border bg-[#fbfaf8] dark:bg-background text-sm text-[#212c26] dark:text-foreground">
               <button
                 type="button"
                 aria-label="Pick a day from the calendar"
                 title="Pick a day"
                 onClick={openDatePicker}
-                className="flex h-full items-center rounded-l-md pl-3 pr-2 text-[#506259] hover:text-[#212c26] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2b5e2b]"
+                className="flex h-full items-center rounded-l-md pl-3 pr-2 text-[#506259] dark:text-muted-foreground hover:text-[#212c26] dark:hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2b5e2b]"
               >
                 <CalendarDays className="h-4 w-4" />
               </button>
@@ -545,7 +545,7 @@ export default function OrganizationMentorshipPage() {
                 </SelectContent>
               </Select>
             </div>
-            <Button asChild variant="outline" size="sm" className="h-9 bg-white text-xs">
+            <Button asChild variant="outline" size="sm" className="h-9 bg-white dark:bg-card text-xs">
               <Link href={exportHref}>
                 <Download className="mr-2 h-4 w-4" />
                 Download CSV
@@ -556,14 +556,14 @@ export default function OrganizationMentorshipPage() {
 
         {/* ── Course filter pills ── */}
         <section aria-label="Filter by course" className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="mr-1 text-slate-600">Course</span>
+          <span className="mr-1 text-slate-600 dark:text-muted-foreground">Course</span>
           {/* "All courses" pill */}
           <button
             onClick={() => updateFilters({ courseId: null })}
             className={`rounded-full border px-3 py-2 transition-colors
               ${selectedCourseId === null
                 ? 'border-[#28622f] bg-[#28622f] font-semibold text-white'
-                : 'border-[#e7e1da] bg-white hover:bg-slate-50'}`}
+                : 'border-[#e7e1da] dark:border-border bg-white dark:bg-card hover:bg-slate-50 dark:hover:bg-muted'}`}
           >
             All courses ({courseOptions.length})
           </button>
@@ -575,7 +575,7 @@ export default function OrganizationMentorshipPage() {
               className={`rounded-full border px-3 py-2 transition-colors
                 ${selectedCourseId === course.id
                   ? 'border-[#28622f] bg-[#28622f] font-semibold text-white'
-                  : 'border-[#e7e1da] bg-white hover:bg-slate-50'}`}
+                  : 'border-[#e7e1da] dark:border-border bg-white dark:bg-card hover:bg-slate-50 dark:hover:bg-muted'}`}
             >
               {course.name}
             </button>
@@ -585,55 +585,55 @@ export default function OrganizationMentorshipPage() {
         {/* ── Stat cards ── */}
         <section aria-label={`Summary · ${periodLabel}`} className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
           {[
-            { label: `Sessions${statSuffix}`,  value: periodStatsLoading ? '…' : stats.sessions,         Icon: CalendarDays,  color: 'text-green-800', alert: false },
-            { label: 'Live now',               value: liveLoading        ? '…' : stats.liveNow,          Icon: Video,         color: 'text-blue-600',  alert: false },
-            { label: 'Need attention now',     value: liveLoading        ? '…' : stats.needAttentionNow, Icon: AlertTriangle, color: 'text-red-600',   alert: true  },
-            { label: `Completed${statSuffix}`, value: periodStatsLoading ? '…' : stats.completed,        Icon: CheckCircle2,  color: 'text-green-600', alert: false },
-            { label: `No-shows${statSuffix}`,  value: periodStatsLoading ? '…' : stats.noShows,          Icon: UserRoundX,    color: 'text-slate-600', alert: false },
+            { label: `Sessions${statSuffix}`,  value: periodStatsLoading ? '…' : stats.sessions,         Icon: CalendarDays,  color: 'text-green-800 dark:text-green-300', alert: false },
+            { label: 'Live now',               value: liveLoading        ? '…' : stats.liveNow,          Icon: Video,         color: 'text-blue-600 dark:text-blue-400',  alert: false },
+            { label: 'Need attention now',     value: liveLoading        ? '…' : stats.needAttentionNow, Icon: AlertTriangle, color: 'text-red-600 dark:text-red-400',   alert: true  },
+            { label: `Completed${statSuffix}`, value: periodStatsLoading ? '…' : stats.completed,        Icon: CheckCircle2,  color: 'text-green-600 dark:text-green-400', alert: false },
+            { label: `No-shows${statSuffix}`,  value: periodStatsLoading ? '…' : stats.noShows,          Icon: UserRoundX,    color: 'text-slate-600 dark:text-muted-foreground', alert: false },
           ].map(({ label, value, Icon, color, alert }) => (
             <article
               key={label}
               onClick={alert ? () => setAttentionFilter((f) => !f) : undefined}
-              className={`relative min-h-[102px] rounded-lg border bg-white px-3.5 py-3.5 transition-shadow
+              className={`relative min-h-[102px] rounded-lg border bg-white dark:bg-card px-3.5 py-3.5 transition-shadow
                 ${alert ? 'cursor-pointer select-none hover:shadow-md' : ''}
                 ${alert && attentionFilter
-                  ? 'border-red-400 ring-2 ring-red-200'
-                  : alert ? 'border-red-300' : 'border-[#e7e1da]'}`}
+                  ? 'border-red-400 dark:border-red-700 ring-2 ring-red-200 dark:ring-red-900'
+                  : alert ? 'border-red-300 dark:border-red-800' : 'border-[#e7e1da] dark:border-border'}`}
             >
               <Icon className={`mb-2 h-[17px] w-[17px] ${color}`} />
               {alert && (
                 <span className={`absolute right-3 top-4 flex items-center gap-1 text-[10px] font-semibold
-                  ${attentionFilter ? 'text-red-600' : 'text-red-400'}`}>
+                  ${attentionFilter ? 'text-red-600 dark:text-red-400' : 'text-red-400'}`}>
                   {attentionFilter ? 'Filtering ✓' : 'Show only these'}
                 </span>
               )}
-              <div className={`text-[22px] font-bold leading-none ${alert ? 'text-red-700' : ''}`}>
+              <div className={`text-[22px] font-bold leading-none ${alert ? 'text-red-700 dark:text-red-300' : ''}`}>
                 {value}
               </div>
-              <p className="mt-1 text-xs text-slate-600">{label}</p>
+              <p className="mt-1 text-xs text-slate-600 dark:text-muted-foreground">{label}</p>
             </article>
           ))}
         </section>
 
         {/* ── Attention banner ── */}
         {attentionFilter && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm">
-            <p className="text-slate-700">
-              <span className="font-semibold text-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/50 px-4 py-3 text-sm">
+            <p className="text-slate-700 dark:text-slate-300">
+              <span className="font-semibold text-slate-900 dark:text-foreground">
                 Showing {attentionSessions.length} that need attention.
               </span>{' '}
               Mentor or student hasn&apos;t joined 5+ min after start.
             </p>
             <div className="flex shrink-0 gap-2">
               <Link href={attentionHref}>
-                <Button size="sm" variant="outline" className="h-8 bg-white text-xs font-semibold">
+                <Button size="sm" variant="outline" className="h-8 bg-white dark:bg-card text-xs font-semibold">
                   Open focused view
                 </Button>
               </Link>
               <Button
                 size="sm"
                 variant="outline"
-                className="h-8 bg-white text-xs font-semibold"
+                className="h-8 bg-white dark:bg-card text-xs font-semibold"
                 onClick={() => setAttentionFilter(false)}
               >
                 Clear filter
@@ -656,7 +656,7 @@ export default function OrganizationMentorshipPage() {
           onDetails={(session) => void openSessionDetails(session.bookingId, session.bootcampId, 'live')}
           onCancel={(session) => void openLiveCancel(session)}
           headerExtra={attentionFilter && (
-            <span className="rounded-full border border-red-300 bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-600">
+            <span className="rounded-full border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/50 px-2 py-0.5 text-[10px] font-semibold text-red-600 dark:text-red-400">
               Filter: Need attention
             </span>
           )}
@@ -664,7 +664,7 @@ export default function OrganizationMentorshipPage() {
         />
 
         {/* ── Sessions table ── */}
-        <section className="overflow-hidden rounded-lg border border-[#e7e1da] bg-white">
+        <section className="overflow-hidden rounded-lg border border-[#e7e1da] dark:border-border bg-white dark:bg-card">
           <div className="flex items-center justify-between px-4 pb-3 pt-4">
             <h2 className="text-sm font-semibold">
               {isTodayView ? "Today's sessions" : `Sessions · ${periodLabel}`}
@@ -679,12 +679,12 @@ export default function OrganizationMentorshipPage() {
           </div>
 
           {sessionsError && (
-            <p role="alert" className="px-4 py-3 text-xs text-red-700">{sessionsError}</p>
+            <p role="alert" className="px-4 py-3 text-xs text-red-700 dark:text-red-300">{sessionsError}</p>
           )}
 
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1000px] text-left text-xs">
-              <thead className="border-b border-[#eee9e3] text-slate-600">
+              <thead className="border-b border-[#eee9e3] dark:border-border text-slate-600 dark:text-muted-foreground">
                 <tr>
                   {[isDayView ? 'Time' : 'Date and time', 'Course', 'Batch', 'Mentor', 'Student', 'Credits', 'Status', 'Attendance', 'Recording', ''].map((h) => (
                     <th key={h} className="px-3.5 py-3 font-medium">{h}</th>
@@ -694,12 +694,12 @@ export default function OrganizationMentorshipPage() {
               <tbody>
                 {sessionsLoading && (
                   <tr>
-                    <td colSpan={10} className="px-4 py-8 text-center text-slate-500">Loading sessions…</td>
+                    <td colSpan={10} className="px-4 py-8 text-center text-slate-500 dark:text-muted-foreground">Loading sessions…</td>
                   </tr>
                 )}
                 {!sessionsLoading && !sessionsError && tableSessions.length === 0 && (
                   <tr>
-                    <td colSpan={10} className="px-4 py-8 text-center text-slate-500">No mentorship sessions found.</td>
+                    <td colSpan={10} className="px-4 py-8 text-center text-slate-500 dark:text-muted-foreground">No mentorship sessions found.</td>
                   </tr>
                 )}
                 {!sessionsLoading && tableSessions.map((row) => {
@@ -707,35 +707,35 @@ export default function OrganizationMentorshipPage() {
                   const attendance = getAttendanceLabel(row)
 
                   const statusTone =
-                    status === 'Completed'  ? 'bg-green-50 text-green-800' :
-                    status === 'Missed'     ? 'bg-amber-50 text-amber-800' :
-                    status === 'Cancelled'  ? 'bg-stone-100 text-stone-700' :
-                                              'bg-sky-50 text-sky-800'
+                    status === 'Completed'  ? 'bg-green-50 dark:bg-green-950/60 text-green-800 dark:text-green-300' :
+                    status === 'Missed'     ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300' :
+                    status === 'Cancelled'  ? 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300' :
+                                              'bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300'
 
                   const attendanceTone =
-                    attendance === 'Both joined'    ? 'bg-green-50 text-green-800' :
-                    attendance.toLowerCase().includes('no-show') ? 'bg-red-50 text-red-700' :
-                    attendance === 'Nobody joined'  ? 'bg-red-50 text-red-700' :
-                                                      'bg-slate-50 text-slate-700'
+                    attendance === 'Both joined'    ? 'bg-green-50 dark:bg-green-950/60 text-green-800 dark:text-green-300' :
+                    attendance.toLowerCase().includes('no-show') ? 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300' :
+                    attendance === 'Nobody joined'  ? 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300' :
+                                                      'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
 
                   const creditsLeft  = row.credits?.left  ?? 0
                   const creditsTotal = row.credits?.total ?? 0
                   const creditTone =
-                    creditsLeft === 0   ? 'bg-red-50 text-red-700' :
-                    creditsLeft === 1   ? 'bg-amber-100 text-amber-800' :
-                                          'bg-green-50 text-green-800'
+                    creditsLeft === 0   ? 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300' :
+                    creditsLeft === 1   ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300' :
+                                          'bg-green-50 dark:bg-green-950/60 text-green-800 dark:text-green-300'
 
                   return (
-                    <tr key={row.bookingId} className="border-b border-[#eee9e3] last:border-0 hover:bg-slate-50">
+                    <tr key={row.bookingId} className="border-b border-[#eee9e3] dark:border-border last:border-0 hover:bg-slate-50 dark:hover:bg-muted">
                       <td className="whitespace-nowrap px-3.5 py-3.5 font-medium">
                         {/* Over several days, each row needs its date too */}
                         {!isDayView && <div>{fmtSessionDay(row.slotStart)}</div>}
-                        <div className={isDayView ? '' : 'mt-0.5 text-[11px] font-normal text-slate-500'}>
+                        <div className={isDayView ? '' : 'mt-0.5 text-[11px] font-normal text-slate-500 dark:text-muted-foreground'}>
                           {fmtTimeRange(row.slotStart, row.slotEnd)}
                         </div>
                       </td>
                       <td className="px-3.5 py-3.5">{row.courseName}</td>
-                      <td className="px-3.5 py-3.5 text-slate-500">{row.batchName ?? '—'}</td>
+                      <td className="px-3.5 py-3.5 text-slate-500 dark:text-muted-foreground">{row.batchName ?? '—'}</td>
                       <td className="px-3.5 py-3.5">{row.mentor?.name || '—'}</td>
                       <td className="px-3.5 py-3.5">{row.student?.name || '—'}</td>
                       <td className="px-3.5 py-3.5">
@@ -759,12 +759,12 @@ export default function OrganizationMentorshipPage() {
                             href={row.recording.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex h-8 items-center rounded-md border border-[#e7e1da] bg-white px-3 hover:bg-stone-50"
+                            className="inline-flex h-8 items-center rounded-md border border-[#e7e1da] dark:border-border bg-white dark:bg-card px-3 hover:bg-stone-50 dark:hover:bg-muted"
                           >
                             Recording
                           </a>
                         ) : (
-                          <span className="inline-flex h-8 items-center rounded-md border border-[#e7e1da] bg-white px-3 text-slate-400">
+                          <span className="inline-flex h-8 items-center rounded-md border border-[#e7e1da] dark:border-border bg-white dark:bg-card px-3 text-slate-400 dark:text-muted-foreground">
                             {row.recording?.status === 'processing' ? 'Processing' : '—'}
                           </span>
                         )}
@@ -801,7 +801,7 @@ export default function OrganizationMentorshipPage() {
                                   creditsAssigned: row.credits?.total,
                                 },
                               })}
-                              className={`${ACTION_BUTTON} border-red-300 text-[#b12020] hover:text-[#b12020]`}
+                              className={`${ACTION_BUTTON} border-red-300 dark:border-red-900 text-[#b12020] hover:text-[#b12020] dark:text-red-400 dark:hover:bg-red-950/50 dark:hover:text-red-400`}
                             >
                               Cancel
                             </Button>
@@ -816,8 +816,8 @@ export default function OrganizationMentorshipPage() {
           </div>
 
           {/* Pagination: server-side (limit/offset/total), same bar as the course Bookings table */}
-          <div className="border-t border-[#eee9e3] px-4 pb-2 pt-3">
-            <span className="text-[13px] text-slate-500">
+          <div className="border-t border-[#eee9e3] dark:border-border px-4 pb-2 pt-3">
+            <span className="text-[13px] text-slate-500 dark:text-muted-foreground">
               {tableTotal > 0
                 ? `Showing ${Math.min(tableOffset + 1, tableTotal)}–${Math.min(tableOffset + tableLimit, tableTotal)} of ${tableTotal}`
                 : `Showing ${tableSessions.length} session${tableSessions.length !== 1 ? 's' : ''}`}

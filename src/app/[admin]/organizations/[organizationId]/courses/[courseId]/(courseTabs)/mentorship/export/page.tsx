@@ -127,7 +127,7 @@ export default function MentorshipExportPage() {
       {/* Back link */}
       <Link
         href={mentorshipHref}
-        className="inline-flex w-fit items-center gap-1 text-sm font-medium text-foreground hover:text-[#2b5e2b]"
+        className="inline-flex w-fit items-center gap-1 text-sm font-medium text-foreground hover:text-[#2b5e2b] dark:hover:text-green-400"
       >
         <ChevronLeft className="h-4 w-4" />
         Back to Mentorship
@@ -147,7 +147,7 @@ export default function MentorshipExportPage() {
           type="button"
           variant="outline"
           onClick={() => setDialogOpen(true)}
-          className="h-10 shrink-0 gap-2 border-[#ebe6e0] bg-white px-3.5 text-sm font-medium text-foreground hover:bg-[#edf8ef] dark:border-border dark:bg-card"
+          className="h-10 shrink-0 gap-2 border-[#ebe6e0] bg-white px-3.5 text-sm font-medium text-foreground hover:bg-[#edf8ef] dark:hover:bg-muted dark:border-border dark:bg-card"
         >
           <Download className="h-4 w-4" />
           Download CSV
