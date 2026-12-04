@@ -57,12 +57,12 @@ export function getLiveJoinStatusDisplay(session: LiveSessionStatusInput): { sta
 
 /** Text and card classes per tone (kept together so the three pages look the same) */
 export const LIVE_TONE_CLASSES: Record<LiveTone, { dot: string; label: string; card: string; badge: string }> = {
-  green: { dot: 'text-green-600', label: 'text-green-700', card: 'border-border', badge: 'bg-green-100 text-green-700' },
-  blue: { dot: 'text-sky-500', label: 'text-sky-600', card: 'border-border', badge: 'bg-sky-100 text-sky-700' },
-  neutral: { dot: 'text-slate-400', label: 'text-slate-600 dark:text-muted-foreground', card: 'border-border', badge: 'bg-slate-100 text-slate-700' },
-  red: { dot: 'text-red-500', label: 'text-red-600', card: 'border-red-300 ring-2 ring-red-100 dark:ring-red-900/40', badge: 'bg-red-100 text-red-700' },
-  amber: { dot: 'text-amber-500', label: 'text-amber-600', card: 'border-amber-300 ring-2 ring-amber-100 dark:ring-amber-900/40', badge: 'bg-amber-100 text-amber-700' },
-  muted: { dot: 'text-slate-300', label: 'text-muted-foreground', card: 'border-border opacity-80', badge: 'bg-slate-100 text-slate-500' },
+  green: { dot: 'text-green-600 dark:text-green-400', label: 'text-green-700 dark:text-green-400', card: 'border-border', badge: 'bg-green-100 text-green-700 dark:bg-green-950/60 dark:text-green-300' },
+  blue: { dot: 'text-sky-500', label: 'text-sky-600 dark:text-sky-400', card: 'border-border', badge: 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300' },
+  neutral: { dot: 'text-slate-400', label: 'text-slate-600 dark:text-muted-foreground', card: 'border-border', badge: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' },
+  red: { dot: 'text-red-500', label: 'text-red-600 dark:text-red-400', card: 'border-red-300 ring-2 ring-red-100 dark:border-red-800 dark:ring-red-900/40', badge: 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300' },
+  amber: { dot: 'text-amber-500', label: 'text-amber-600 dark:text-amber-400', card: 'border-amber-300 ring-2 ring-amber-100 dark:border-amber-800 dark:ring-amber-900/40', badge: 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300' },
+  muted: { dot: 'text-slate-300', label: 'text-muted-foreground', card: 'border-border opacity-80', badge: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400' },
 }
 
 type LiveParticipantInput = {

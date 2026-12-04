@@ -227,7 +227,7 @@ export function LiveMentorSessionsSection({
                               <span className="truncate text-xs font-semibold text-foreground">{person.name}</span>
                               <span className="shrink-0 text-[10px] text-muted-foreground">· {role}</span>
                             </div>
-                            <p className={`text-left text-[10px] leading-tight ${presence.presence === 'in_meeting' ? 'text-muted-foreground' : presence.presence === 'left' ? 'font-medium text-amber-600' : role === 'Mentor' ? 'font-medium text-red-500' : 'font-medium text-amber-500'}`}>
+                            <p className={`text-left text-[10px] leading-tight ${presence.presence === 'in_meeting' ? 'text-muted-foreground' : presence.presence === 'left' ? 'font-medium text-amber-600 dark:text-amber-400' : role === 'Mentor' ? 'font-medium text-red-500' : 'font-medium text-amber-500'}`}>
                               {presence.label}
                             </p>
                           </div>
@@ -248,19 +248,19 @@ export function LiveMentorSessionsSection({
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-6 bg-white px-2 text-[11px]"
+                        className="h-6 bg-white dark:bg-card px-2 text-[11px]"
                         disabled={opening?.bookingId === session.bookingId}
                         onClick={() => onDetails(session)}
                       >
                         {opening?.bookingId === session.bookingId && opening.action === 'details' ? 'Opening…' : 'Details'}
                       </Button>
                       {nudgeMentor && (
-                        <Button size="sm" variant="outline" className="h-6 w-[136px] shrink-0 justify-center bg-white px-2 text-[11px]" onClick={() => copyEmail(session.mentor.email, `${session.bookingId}:mentor`)}>
+                        <Button size="sm" variant="outline" className="h-6 w-[136px] shrink-0 justify-center bg-white dark:bg-card px-2 text-[11px]" onClick={() => copyEmail(session.mentor.email, `${session.bookingId}:mentor`)}>
                           <Mail className="mr-1 h-3 w-3" />{copiedEmailKey === `${session.bookingId}:mentor` ? 'Copied!' : 'Copy Mentor email'}
                         </Button>
                       )}
                       {nudgeStudent && (
-                        <Button size="sm" variant="outline" className="h-6 w-[136px] shrink-0 justify-center bg-white px-2 text-[11px]" onClick={() => copyEmail(session.student.email, `${session.bookingId}:student`)}>
+                        <Button size="sm" variant="outline" className="h-6 w-[136px] shrink-0 justify-center bg-white dark:bg-card px-2 text-[11px]" onClick={() => copyEmail(session.student.email, `${session.bookingId}:student`)}>
                           <Mail className="mr-1 h-3 w-3" />{copiedEmailKey === `${session.bookingId}:student` ? 'Copied!' : 'Copy Student email'}
                         </Button>
                       )}
@@ -268,7 +268,7 @@ export function LiveMentorSessionsSection({
                         <Button
                           size="sm"
                           variant="outline"
-                          className="h-6 border-red-200 bg-white px-2 text-[11px] text-red-600 hover:bg-red-50 hover:text-red-700"
+                          className="h-6 border-red-200 dark:border-red-900 bg-white dark:bg-card px-2 text-[11px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 hover:text-red-700 dark:hover:text-red-300"
                           disabled={opening?.bookingId === session.bookingId}
                           onClick={() => onCancel(session)}
                         >
