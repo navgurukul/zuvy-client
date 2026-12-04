@@ -16,7 +16,6 @@ import { useAdminMentorOverview } from '@/app/[admin]/hooks/useAdminMentorOvervi
 import type { OverviewCourse } from '@/app/[admin]/hooks/useAdminMentorOverview'
 import { useAdminMentorSessions } from '@/app/[admin]/hooks/useAdminMentorSessions'
 import type { AdminMentorSession } from '@/app/[admin]/hooks/useAdminMentorSessions'
-import { useAdminMentorExport } from '@/app/[admin]/hooks/useAdminMentorExport'
 import { useLiveMentorSessions } from '@/app/[admin]/hooks/useLiveMentorSessions'
 import type { LiveMentorSession } from '@/app/[admin]/hooks/useLiveMentorSessions'
 import { useAdminJoinMentorSession } from '@/app/[admin]/hooks/useAdminJoinMentorSession'
@@ -212,15 +211,6 @@ const DATE_RANGE_LABEL: Record<Exclude<DateRangePreset, 'day'>, string> = {
   all: 'All time',
 }
 
-/**
- * The CSV export accepts at most this many days (server EXPORT_MAX_RANGE_DAYS) and has
- * no "all" range, so "All time" downloads the widest window it allows. The sessions
- * list has no cap: "All time" there is range=all.
- */
-const EXPORT_MAX_RANGE_DAYS = 366
-/** The "All time" CSV reaches this far ahead, for upcoming sessions; the rest is the past */
-const ALL_TIME_UPCOMING_DAYS = 60
-
 const parseDay = (day: string) => {
   const [y, m, d] = day.split('-').map(Number)
   return new Date(Date.UTC(y, m - 1, d))
@@ -251,26 +241,17 @@ function fmtDayLabel(day: string, today: string) {
 }
 
 /**
- * From/to days for a preset. "Last N months" end today. For "All time" this is the
- * CSV window only (the export's 366-day maximum: the next 60 days plus the ~10 months
- * before); the sessions list asks for range=all instead, with no date bound.
+ * From/to days for a preset. "Last N months" end today. "All time" has no dates: the
+ * sessions list and the CSV export ask for range=all instead.
  */
 function getDateRange(preset: DateRangePreset, day: string, today: string) {
   switch (preset) {
     case 'last1m': return { from: subtractMonths(today, 1), to: today }
     case 'last3m': return { from: subtractMonths(today, 3), to: today }
-    case 'all': {
-      const to = addDays(today, ALL_TIME_UPCOMING_DAYS)
-      return { from: addDays(to, -(EXPORT_MAX_RANGE_DAYS - 1)), to }
-    }
+    case 'all':    return { from: '', to: '' }
     case 'day':
     default:       return { from: day, to: day }
   }
-}
-
-/** "3 Feb 2026" for a YYYY-MM-DD day */
-function fmtFullDay(day: string) {
-  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(parseDay(day))
 }
 
 /** "Fri 27 Nov" for a session's start, used when the table spans several days */
@@ -419,16 +400,22 @@ export default function OrganizationMentorshipPage() {
   const periodStatsLoading = isDayView ? overviewLoading : sessionsLoading
   const statSuffix = isTodayView ? ' today' : ''
 
-  const { downloadCsv: exportCsv, exporting, error: exportError } = useAdminMentorExport()
-
-  // ── CSV download — calls the export API (all pages, server-ordered columns) ──
-  // Same window as the table; for "All time", the export's widest window (labelled on the page)
-  const downloadCsv = () => exportCsv({
-    orgId,
-    from: dateRange.from,
-    to:   dateRange.to,
-    ...(selectedCourseId ? { bootcampId: selectedCourseId } : {}),
-  })
+  // ── CSV download — the export page, with this page's course and period ──────
+  // It loads every matching session (not only the table page) and previews the file.
+  const exportHref = useMemo(() => {
+    const params = new URLSearchParams()
+    if (selectedCourseId) {
+      params.set('bootcampId', String(selectedCourseId))
+      const course = courseOptions.find((c) => c.id === selectedCourseId)
+      if (course?.name) params.set('course', course.name)
+    }
+    if (rangePreset === 'all') params.set('range', 'all')
+    else {
+      params.set('from', dateRange.from)
+      params.set('to', dateRange.to)
+    }
+    return `/${role}/organizations/${orgId}/mentorship/export?${params.toString()}`
+  }, [selectedCourseId, courseOptions, rangePreset, dateRange, role, orgId])
 
   // ─────────────────────────────────────────────────────────────────────────────
   return (
@@ -499,22 +486,12 @@ export default function OrganizationMentorshipPage() {
                 </SelectContent>
               </Select>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-9 bg-white text-xs"
-              onClick={downloadCsv}
-              disabled={exporting}
-              title={rangePreset === 'all'
-                ? `Downloads ${fmtFullDay(dateRange.from)} – ${fmtFullDay(dateRange.to)} (one export can include at most 366 days)`
-                : undefined}
-            >
-              <Download className={`mr-2 h-4 w-4 ${exporting ? 'animate-spin' : ''}`} />
-              {exporting ? 'Exporting…' : 'Download CSV'}
+            <Button asChild variant="outline" size="sm" className="h-9 bg-white text-xs">
+              <Link href={exportHref}>
+                <Download className="mr-2 h-4 w-4" />
+                Download CSV
+              </Link>
             </Button>
-            {exportError && (
-              <span className="text-xs text-red-600">{exportError}</span>
-            )}
           </div>
         </header>
 
@@ -770,12 +747,6 @@ export default function OrganizationMentorshipPage() {
           <div className="flex items-center justify-between px-4 pb-3 pt-4">
             <h2 className="text-sm font-semibold">
               {isTodayView ? "Today's sessions" : `Sessions · ${periodLabel}`}
-              {/* The table is every session; the CSV export is capped at 366 days, so say what it covers */}
-              {rangePreset === 'all' && (
-                <span className="ml-2 text-xs font-normal text-slate-500">
-                  CSV covers {fmtFullDay(dateRange.from)} – {fmtFullDay(dateRange.to)}
-                </span>
-              )}
             </h2>
             <CourseBookingsButton
               selectedCourseId={selectedCourseId}
