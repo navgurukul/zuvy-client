@@ -11,13 +11,30 @@ type AdminJoinLinkResponse = {
   url: string
   /** false: Zoom couldn't register the admin, so `url` is the plain join link */
   registered: boolean
+  /**
+   * cohost: licensed admin, added as an alternative host (gets in any time, no form or waiting room).
+   * registrant: no licensed seat; their own registrant link.
+   * participant: plain link; Zoom refused both.
+   */
+  joinAs?: 'cohost' | 'registrant' | 'participant'
+  /** cohost only: the admin must be signed in to Zoom as their own account for host rights */
+  signInRequired?: boolean
+  /** Text to show the admin, or null when there's nothing to say */
+  message?: string | null
   joinLink?: string | null
   joinClosesAt?: string | null
   serverTime?: string
 }
 
+/** Fallback when an older server sends registered=false without a message */
 const NOT_REGISTERED_MESSAGE =
   "Zoom couldn't register you, so the mentor may need to admit you from the waiting room."
+
+const JOIN_TOAST_TITLE: Record<NonNullable<AdminJoinLinkResponse['joinAs']>, string> = {
+  cohost: 'Joining as co-host',
+  registrant: 'Joining as a guest',
+  participant: 'Joining as a guest',
+}
 
 /**
  * Join a mentor session as an admin. Pass the course id on the course tab; leave it
@@ -42,8 +59,12 @@ export function useAdminJoinMentorSession(bootcampId?: string | number) {
       if (popup && !popup.closed) popup.location.href = data.url
       else window.open(data.url, '_blank', 'noopener')
 
-      if (data.registered === false) {
-        toast.warning({ title: 'Joining as a guest', description: NOT_REGISTERED_MESSAGE })
+      // The server says how the admin is joining (e.g. "Sign in to Zoom as ... for host controls")
+      if (data.message) {
+        const notify = data.joinAs === 'cohost' ? toast.info : toast.warning
+        notify({ title: JOIN_TOAST_TITLE[data.joinAs ?? 'participant'], description: data.message })
+      } else if (data.registered === false) {
+        toast.warning({ title: JOIN_TOAST_TITLE.participant, description: NOT_REGISTERED_MESSAGE })
       }
       return true
     } catch (error) {

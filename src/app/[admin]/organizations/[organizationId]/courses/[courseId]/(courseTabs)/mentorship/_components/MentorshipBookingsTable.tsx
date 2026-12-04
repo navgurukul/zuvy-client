@@ -121,7 +121,7 @@ export function MentorshipBookingsTable({
   return <Card className="shadow-none">
     <CardContent className="p-4">
       <div className="flex flex-col justify-between gap-3 xl:flex-row xl:items-center">
-        <div><h2 className="font-semibold text-base">Bookings</h2><p className="mt-0.5 text-xs text-muted-foreground">Browse mentorship sessions and attendance.</p></div>
+        <div className="text-left"><h2 className="font-heading text-lg font-bold leading-tight text-foreground">Bookings</h2><p className="mt-0.5 text-[13px] text-[#506259] dark:text-muted-foreground">Browse mentorship sessions and attendance.</p></div>
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter bookings by status">
           {[{ label: 'All', value: 'All' }, { label: 'Upcoming', value: 'Upcoming' }, { label: 'Completed', value: 'Completed' }, { label: 'Missed', value: 'Missed' }, { label: 'Cancelled', value: 'Cancelled' }].map(({ label, value }) => {
             // Course-wide counts for the selected date range; hidden until metrics load
@@ -132,12 +132,14 @@ export function MentorshipBookingsTable({
                     : value === 'Missed' ? metrics.noShowSessions
                       : metrics.cancelledSessions
               : ''
-            return <Button key={value} size="sm" variant={statusFilter === value ? 'default' : 'outline'} className="h-7 rounded-full px-3 text-[11px]" onClick={() => { onResetPage(); onStatusFilterChange(value) }}>{label} <span className="ml-1 opacity-75">{count}</span></Button>
+            return <Button key={value} size="sm" variant={statusFilter === value ? 'default' : 'outline'} className="h-8 gap-1.5 rounded-full px-3 text-[13px] font-medium" onClick={() => { onResetPage(); onStatusFilterChange(value) }}>{label}<span className="text-[13px] opacity-75">{count}</span></Button>
           })}
         </div>
       </div>
 
-      <div className="mt-3 grid gap-2 lg:grid-cols-[minmax(240px,1fr)_140px_150px_140px_145px]">
+      {/* Filters: 40px tall, 14px text (design .sel). SelectValue renders a <span>, which
+          globals.css sizes at 16px, hence the explicit [&>span] sizes on the triggers. */}
+      <div className="mt-3 grid gap-2 lg:grid-cols-[minmax(240px,1fr)_160px_170px_170px_auto]">
         <div className="min-w-0">
           <SearchBox
             placeholder="Search student or mentor"
@@ -156,13 +158,13 @@ export function MentorshipBookingsTable({
             onSearchChange={setSearchDraft}
           />
         </div>
-        <div className="flex h-9 items-center gap-2 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-2 text-xs dark:border-border dark:bg-background">
-          <CalendarDays className="h-3.5 w-3.5 shrink-0 text-slate-600 dark:text-muted-foreground" />
+        <div className="flex h-10 items-center gap-2 rounded-md border border-[#ebe6e0] bg-[#fbfaf8] pl-3 text-sm dark:border-border dark:bg-background">
+          <CalendarDays className="h-4 w-4 shrink-0 text-[#506259] dark:text-muted-foreground" />
           <Select value={dateFilter} onValueChange={(value) => { onResetPage(); onDateFilterChange(value) }}>
-            <SelectTrigger aria-label="Date range" className="h-8 w-[118px] border-0 bg-transparent px-1 text-xs shadow-none focus:ring-0">
+            <SelectTrigger aria-label="Date range" className="h-9 min-w-0 flex-1 border-0 bg-transparent pl-0 pr-3 text-sm font-normal text-[#212c26] shadow-none focus:ring-0 dark:text-foreground [&>span]:text-sm">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent className="[&_span]:text-sm">
               <SelectItem value="last30">Last 30 days</SelectItem>
               <SelectItem value="last7">Last 7 days</SelectItem>
               <SelectItem value="allTime">All time</SelectItem>
@@ -170,33 +172,34 @@ export function MentorshipBookingsTable({
           </Select>
         </div>
         <Select value={selectedMentorId || 'all'} onValueChange={(value) => { onResetPage(); onSelectedMentorChange(value === 'all' ? '' : value) }}>
-          <SelectTrigger aria-label="Filter mentor" className="h-9 border-[#e7e1da] bg-[#fbfaf8] text-xs dark:border-border dark:bg-background">
+          <SelectTrigger aria-label="Filter mentor" className="h-10 border-[#ebe6e0] bg-[#fbfaf8] text-sm font-normal text-[#212c26] dark:border-border dark:bg-background dark:text-foreground [&>span]:truncate [&>span]:text-sm">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent className="[&_span]:text-sm">
             <SelectItem value="all">All mentors</SelectItem>
             {mentors.map((mentor) => <SelectItem key={mentor.id} value={String(mentor.id)}>{mentor.name}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={selectedBatchId || 'all'} onValueChange={(value) => { onResetPage(); onSelectedBatchChange(value === 'all' ? '' : value) }}>
-          <SelectTrigger aria-label="Filter batch" className="h-9 border-[#e7e1da] bg-[#fbfaf8] text-xs dark:border-border dark:bg-background">
+          <SelectTrigger aria-label="Filter batch" className="h-10 border-[#ebe6e0] bg-[#fbfaf8] text-sm font-normal text-[#212c26] dark:border-border dark:bg-background dark:text-foreground [&>span]:truncate [&>span]:text-sm">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent className="[&_span]:text-sm">
             <SelectItem value="all">All batches</SelectItem>
             {batches.map((batch) => <SelectItem key={batch.id} value={String(batch.id)}>{batch.name}</SelectItem>)}
           </SelectContent>
         </Select>
-        <label htmlFor="recordings" className="flex h-9 items-center gap-2 rounded-md border border-[#e7e1da] bg-[#fbfaf8] px-3 text-xs dark:border-border dark:bg-background"><Checkbox id="recordings" checked={recordingsOnly} onCheckedChange={(value) => { onResetPage(); onRecordingsOnlyChange(value === true) }} /><span className="cursor-pointer whitespace-nowrap">Has recording</span></label>
+        <label htmlFor="recordings" className="flex h-10 items-center gap-2 rounded-md border border-[#ebe6e0] bg-[#fbfaf8] px-3 text-sm text-[#212c26] dark:border-border dark:bg-background dark:text-foreground"><Checkbox id="recordings" checked={recordingsOnly} onCheckedChange={(value) => { onResetPage(); onRecordingsOnlyChange(value === true) }} /><span className="cursor-pointer whitespace-nowrap text-sm">Has recording</span></label>
       </div>
 
       <div className="mt-3 overflow-x-auto">
-    <table className="w-full min-w-[1160px] border-collapse text-left text-[11px]">
-      <thead><tr className="border-b border-[#e9e3dd] text-slate-600 dark:border-border dark:text-muted-foreground">{table.getHeaderGroups().flatMap((group) => group.headers).map((header) => <th key={header.id} className="whitespace-nowrap px-3 py-3 font-medium">{header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}</th>)}</tr></thead>
+    {/* Design: th 13px medium #506259, 48px tall; td 14px with 14px / 16px padding */}
+    <table className="w-full min-w-[1240px] border-collapse text-left text-sm">
+      <thead><tr className="border-b border-[#ebe6e0] text-[#506259] dark:border-border dark:text-muted-foreground">{table.getHeaderGroups().flatMap((group) => group.headers).map((header) => <th key={header.id} className="h-12 whitespace-nowrap px-4 text-[13px] font-medium">{header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}</th>)}</tr></thead>
       <tbody>
         {loading ? <tr><td colSpan={columns.length} className="px-4 py-10 text-center text-xs text-slate-500 dark:text-muted-foreground">Loading bookings…</td></tr>
           : error ? <tr><td colSpan={columns.length} className="px-4 py-10 text-center text-xs text-red-600 dark:text-red-400">{error}</td></tr>
-            : table.getRowModel().rows.length ? table.getRowModel().rows.map((row) => <tr key={row.id} className="border-b border-[#eee9e3] last:border-0 hover:bg-[#fbfaf8] dark:border-border dark:hover:bg-muted/40">{row.getVisibleCells().map((cell) => <td key={cell.id} className="px-3 py-3">{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}</tr>)
+            : table.getRowModel().rows.length ? table.getRowModel().rows.map((row) => <tr key={row.id} className="border-b border-[#ebe6e0] last:border-0 hover:bg-[#efebe6]/25 dark:border-border dark:hover:bg-muted/40">{row.getVisibleCells().map((cell) => <td key={cell.id} className="px-4 py-3.5 align-middle text-sm">{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}</tr>)
               : <tr><td colSpan={columns.length} className="px-4 py-3">
                 <div className="px-4 py-8 text-center">
                   <div className="flex min-h-[145px] flex-col items-center justify-center rounded-md border border-dashed border-[#e4d9ce] px-4 py-5 dark:border-border">
@@ -222,7 +225,7 @@ export function MentorshipBookingsTable({
       </tbody>
     </table>
       </div>
-      <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground"><span>Showing {bookings.length} of {total} bookings{courseName ? ` for ${courseName}` : ''}</span><span>{dateFilterLabels[dateFilter]}</span></div>
+      <div className="mt-3 flex items-center justify-between border-t border-[#ebe6e0] pt-3.5 dark:border-border"><span className="text-[13px] text-[#506259] dark:text-muted-foreground">Showing {bookings.length} of {total} bookings{courseName ? ` for ${courseName}` : ''}</span><span className="text-[13px] text-[#506259] dark:text-muted-foreground">{dateFilterLabels[dateFilter]}</span></div>
       <DataTablePagination
         totalStudents={total}
         lastPage={Math.max(1, Math.ceil(total / pageLimit))}

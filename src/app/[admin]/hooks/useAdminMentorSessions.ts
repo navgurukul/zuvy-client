@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '@/utils/axios.config'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -80,6 +80,8 @@ export interface UseAdminMentorSessionsParams {
   date?: string        // YYYY-MM-DD in IST
   from?: string        // YYYY-MM-DD in IST  (overrides date when both present)
   to?: string          // YYYY-MM-DD in IST
+  /** Date preset; 'all' = every session, no date bound (only when date/from/to are not sent) */
+  range?: 'today' | 'week' | 'month' | 'all'
   status?: string      // 'upcoming' | 'completed' | 'no_show' | 'cancelled'
   search?: string
   mentorId?: number
@@ -98,6 +100,7 @@ export function useAdminMentorSessions(params: UseAdminMentorSessionsParams) {
     date,
     from,
     to,
+    range,
     status,
     search,
     mentorId,
@@ -112,8 +115,12 @@ export function useAdminMentorSessions(params: UseAdminMentorSessionsParams) {
   const [total, setTotal]         = useState(0)
   const [loading, setLoading]     = useState(Boolean(orgId))
   const [error, setError]         = useState<string | null>(null)
+  // Only the latest request may update state (switching period or course quickly
+  // must not let an older, slower response win)
+  const latestRequestRef = useRef(0)
 
   const fetchSessions = useCallback(async () => {
+    const requestId = ++latestRequestRef.current
     if (!orgId) {
       setSessions([])
       setLoading(false)
@@ -129,6 +136,7 @@ export function useAdminMentorSessions(params: UseAdminMentorSessionsParams) {
       if (date)         q.date         = date
       if (from)         q.from         = from
       if (to)           q.to           = to
+      if (range)        q.range        = range
       if (status)       q.status       = status
       if (search)       q.search       = search
       if (mentorId)     q.mentorId     = mentorId
@@ -137,18 +145,23 @@ export function useAdminMentorSessions(params: UseAdminMentorSessionsParams) {
 
       const res = await api.get<AdminMentorSessionsResponse>('/admin/mentor-sessions/today', { params: q })
       const data = res.data
+      if (requestId !== latestRequestRef.current) return
 
       setSessions(Array.isArray(data.sessions) ? data.sessions : [])
       setCounts(data.counts ?? { all: 0, upcoming: 0, completed: 0, no_show: 0, cancelled: 0 })
       setTotal(data.total ?? 0)
     } catch (err: any) {
+      if (requestId !== latestRequestRef.current) return
       const msg = err?.response?.data?.message
       setError(Array.isArray(msg) ? msg.join(', ') : (msg || 'Failed to load sessions.'))
+      // Clear everything, or the cards and "Showing x of y" keep the previous request's numbers
       setSessions([])
+      setCounts({ all: 0, upcoming: 0, completed: 0, no_show: 0, cancelled: 0 })
+      setTotal(0)
     } finally {
-      setLoading(false)
+      if (requestId === latestRequestRef.current) setLoading(false)
     }
-  }, [orgId, bootcampId, date, from, to, status, search, mentorId, batchId, hasRecording, limit, offset])
+  }, [orgId, bootcampId, date, from, to, range, status, search, mentorId, batchId, hasRecording, limit, offset])
 
   useEffect(() => { void fetchSessions() }, [fetchSessions])
 
