@@ -211,6 +211,16 @@ const Page = ({ params }: { params: PageProps }) => {
                             </span>
                         </h2>
                     )}
+                    {!isSuperAdmin && !isAdmin && (
+                        <h2 className="text-base font-medium text-foreground">
+                            View Mentorship -{' '}
+                            <span className="font-light">
+                                {localSettings.viewMentorship
+                                    ? 'Enabled'
+                                    : 'Disabled'}
+                            </span>
+                        </h2>
+                    )}
                     <RadioGroup
                         value={localSettings.type.toLowerCase()}
                         onValueChange={(value) =>
@@ -393,7 +403,7 @@ const Page = ({ params }: { params: PageProps }) => {
                                     View Mentorship
                                 </h2>
                                 <p className="text-sm text-muted-foreground">
-                                    If enabled, learners can view mentorship for this course.
+                                    If enabled, Ops can view mentorship for this course.
                                 </p>
                             </div>
                             <button

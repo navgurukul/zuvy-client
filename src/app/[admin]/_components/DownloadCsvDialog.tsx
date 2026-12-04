@@ -55,6 +55,17 @@ const COLUMN_CHIPS = [
   'Recording URL',
 ]
 
+/*
+ * Layout and sizes follow the design (Download CSV): 520px, left aligned, near the
+ * top; 18px title; 14px label/value rows with dividers; 12px grey column chips;
+ * 40px buttons. Every text element sets its size, because globals.css gives
+ * p/span/div/button 16px.
+ */
+const MUTED = 'text-[#506259] dark:text-muted-foreground'
+const ROW = 'flex items-start justify-between gap-3 border-b border-[#ebe6e0] py-2 text-sm dark:border-border'
+const LABEL = `shrink-0 whitespace-nowrap text-sm ${MUTED}`
+const VALUE = 'min-w-0 text-right text-sm text-foreground'
+
 export function DownloadCsvDialog({
   open,
   onOpenChange,
@@ -69,24 +80,24 @@ export function DownloadCsvDialog({
   onDownload,
 }: Props) {
   const isEmpty = !loading && sessionCount === 0
+  const count = sessionCount ?? 0
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[500px] gap-0 rounded-xl border-border bg-background p-7 text-foreground shadow-xl sm:max-w-[500px]">
-
-        {/* Title — centered */}
-        <DialogTitle className="text-center text-base font-semibold text-foreground">
-          Download session data
-        </DialogTitle>
-
-        {/* Session count line — centered */}
-        <div className="mt-2 text-center text-sm leading-relaxed text-muted-foreground">
+      <DialogContent
+        overlayClassName="bg-black/80"
+        className="top-[120px] flex max-h-[calc(100vh-136px)] max-w-[520px] translate-y-0 flex-col gap-4 overflow-y-auto rounded-lg border-[#ebe6e0] bg-[#fbfaf8] p-6 text-left text-foreground shadow-lg dark:border-border dark:bg-background sm:max-w-[520px]"
+      >
+        <div className="flex flex-col gap-1.5">
+          <DialogTitle className="text-left text-lg font-semibold text-foreground">
+            Download session data
+          </DialogTitle>
           {loading ? (
-            <Skeleton className="mx-auto h-4 w-72" />
+            <Skeleton className="h-4 w-72" />
           ) : (
-            <p>
-              <span className="font-semibold text-foreground">
-                {sessionCount ?? 0} sessions
+            <p className={`text-left text-sm leading-normal ${MUTED}`}>
+              <span className="text-sm font-bold text-foreground">
+                {count} session{count === 1 ? '' : 's'}
               </span>{' '}
               match your filters. All of them are included, not only the page
               you are viewing.
@@ -95,50 +106,27 @@ export function DownloadCsvDialog({
         </div>
 
         {/* Summary rows */}
-        <div className="mt-5 divide-y divide-border rounded-md border border-border">
-          {/* Course row */}
+        <div>
           {courseName && (
-            <div className="flex items-center justify-between px-4 py-2.5 text-sm">
-              <span className="text-muted-foreground">Course</span>
-              {loading ? (
-                <Skeleton className="h-4 w-32" />
-              ) : (
-                <span className="font-medium text-foreground">{courseName}</span>
-              )}
+            <div className={ROW}>
+              <span className={LABEL}>Course</span>
+              {loading ? <Skeleton className="h-4 w-32" /> : <span className={VALUE}>{courseName}</span>}
             </div>
           )}
-
-          {/* Dates row */}
-          <div className="flex items-center justify-between px-4 py-2.5 text-sm">
-            <span className="text-muted-foreground">Dates</span>
-            {loading ? (
-              <Skeleton className="h-4 w-40" />
-            ) : (
-              <span className="font-medium text-foreground">
-                {dateRangeLabel ?? 'All time'}
-              </span>
-            )}
+          <div className={ROW}>
+            <span className={LABEL}>Dates</span>
+            {loading ? <Skeleton className="h-4 w-40" /> : <span className={VALUE}>{dateRangeLabel ?? 'All time'}</span>}
           </div>
-
-          {/* Filters row */}
-          <div className="flex items-center justify-between px-4 py-2.5 text-sm">
-            <span className="text-muted-foreground">Mentor · Batch · Status</span>
-            {loading ? (
-              <Skeleton className="h-4 w-36" />
-            ) : (
-              <span className="font-medium text-foreground">
-                {filterChips.join(' · ')}
-              </span>
-            )}
+          <div className={ROW}>
+            <span className={LABEL}>Mentor · Batch · Status</span>
+            {loading ? <Skeleton className="h-4 w-36" /> : <span className={VALUE}>{filterChips.join(' · ')}</span>}
           </div>
-
-          {/* File row */}
-          <div className="flex items-center justify-between gap-4 px-4 py-2.5 text-sm">
-            <span className="shrink-0 text-muted-foreground">File</span>
+          <div className={`${ROW} border-b-0`}>
+            <span className={LABEL}>File</span>
             {loading ? (
               <Skeleton className="h-4 w-48" />
             ) : (
-              <span className="break-all text-right font-mono text-xs text-foreground">
+              <span className="min-w-0 break-all text-right font-mono text-xs text-foreground">
                 {filename ? `${filename}.csv` : '—'}
               </span>
             )}
@@ -146,7 +134,7 @@ export function DownloadCsvDialog({
         </div>
 
         {/* Column chips */}
-        <div className="mt-4 flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-1.5" aria-label="Columns in the file">
           {loading
             ? Array.from({ length: 7 }).map((_, i) => (
                 <Skeleton key={i} className="h-6 w-20 rounded-md" />
@@ -154,7 +142,7 @@ export function DownloadCsvDialog({
             : COLUMN_CHIPS.map((chip) => (
                 <span
                   key={chip}
-                  className="rounded-md border border-border bg-background px-2.5 py-1 text-xs text-foreground"
+                  className="inline-block rounded-md bg-[#efebe6] px-2 py-[3px] text-xs font-medium text-foreground dark:bg-muted"
                 >
                   {chip}
                 </span>
@@ -162,27 +150,26 @@ export function DownloadCsvDialog({
         </div>
 
         {error && (
-          <p role="alert" className="mt-3 text-xs text-destructive">
+          <p role="alert" className="text-left text-sm text-destructive">
             {error}
           </p>
         )}
 
-        {/* Empty-state notice */}
         {isEmpty && (
-          <p className="mt-3 text-center text-xs text-muted-foreground">
+          <p className={`text-left text-sm ${MUTED}`}>
             No sessions match the current filters. Adjust the filters to
             download data.
           </p>
         )}
 
         {/* Actions */}
-        <div className="mt-6 flex justify-end gap-2">
+        <div className="flex justify-end gap-2">
           <Button
             type="button"
             variant="outline"
             disabled={downloading}
             onClick={() => onOpenChange(false)}
-            className="h-9 border-border bg-background px-5 text-sm"
+            className="h-10 border-[#ebe6e0] bg-white px-3.5 text-sm font-medium text-foreground hover:bg-[#edf8ef] dark:border-border dark:bg-card"
           >
             Cancel
           </Button>
@@ -197,9 +184,9 @@ export function DownloadCsvDialog({
                     <Button
                       type="button"
                       disabled
-                      className="h-9 cursor-not-allowed bg-[#28622f] px-5 text-sm font-semibold text-white opacity-50 hover:bg-[#28622f]"
+                      className="h-10 cursor-not-allowed gap-2 bg-[#2b5e2b] px-4 text-sm font-medium text-white opacity-50 hover:bg-[#2b5e2b]"
                     >
-                      <Download className="mr-2 h-4 w-4" />
+                      <Download className="h-4 w-4" />
                       Download CSV
                     </Button>
                   </span>
@@ -214,9 +201,9 @@ export function DownloadCsvDialog({
               type="button"
               disabled={downloading || loading}
               onClick={onDownload}
-              className="h-9 bg-[#28622f] px-5 text-sm font-semibold text-white hover:bg-[#204f26] disabled:opacity-60"
+              className="h-10 gap-2 bg-[#2b5e2b] px-4 text-sm font-medium text-white hover:bg-[#1f4721] disabled:opacity-60"
             >
-              <Download className="mr-2 h-4 w-4" />
+              <Download className="h-4 w-4" />
               {downloading ? 'Downloading…' : 'Download CSV'}
             </Button>
           )}

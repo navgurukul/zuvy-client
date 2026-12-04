@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { CalendarDays, CheckCircle2, Clock3, Download, Mail, RefreshCw, Star, Users, XCircle, AlertTriangle, Video, VideoOff, Settings, UserCheck } from 'lucide-react'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { CalendarDays, CheckCircle2, Clock3, Download, Star, Users, XCircle, Settings, UserCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -16,16 +15,15 @@ import { useOrganizationMentorSessionMetrics } from '@/app/[admin]/hooks/useOrga
 import { useAdminCancelMentorSession, type AdminSessionCancellationAskedBy } from '@/app/[admin]/hooks/useAdminCancelMentorSession'
 import type { OrganizationMentorSession } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
 import { useCourseLiveMentorSessions } from '@/app/[admin]/hooks/useCourseLiveMentorSessions'
-import type { CourseLiveMentorSession } from '@/app/[admin]/hooks/useCourseLiveMentorSessions'
 import { CancelMentorSessionDialog, type CancelSessionDetails } from './_components/CancelMentorSessionDialog'
 import { MentorshipBookingsTable } from './_components/MentorshipBookingsTable'
-import { type MentorshipBooking } from './_components/columns'
+import { toMentorshipBooking, type MentorshipBooking } from './_components/columns'
 import { MentorSessionDetailsPanel } from './_components/MentorSessionDetailsPanel'
 import { useMentorSessionDetails } from '@/app/[admin]/hooks/useMentorSessionDetails'
 import { toast } from '@/components/ui/use-toast'
 import { POSITION } from '@/utils/constant'
-import { getMentorSessionAttendanceLabel } from '@/utils/mentorSessionAttendance'
-import { getLiveJoinStatusDisplay, getLiveParticipantPresence, LIVE_TONE_CLASSES } from '@/utils/liveMentorSessionStatus'
+import { LiveMentorSessionsSection, type LiveSessionOpening } from '@/app/[admin]/_components/LiveMentorSessionsSection'
+import type { CourseLiveMentorSession } from '@/app/[admin]/hooks/useCourseLiveMentorSessions'
 import { useAdminJoinMentorSession } from '@/app/[admin]/hooks/useAdminJoinMentorSession'
 import { getCourseData, getUser } from '@/store/store'
 
@@ -61,75 +59,6 @@ function MentorshipPageSkeleton() {
   )
 }
 
-function toBooking(session: OrganizationMentorSession): MentorshipBooking {
-  const slotStart = new Date(session.slotStart)
-  const slotEnd = new Date(session.slotEnd)
-  const date = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' }).format(slotStart)
-  const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
-  const state = `${session.lifecycleState} ${session.status}`.toUpperCase()
-  const status: MentorshipBooking['status'] = state.includes('COMPLET') ? 'Completed' : state.includes('MISSED') || state.includes('NO_SHOW') ? 'Missed' : state.includes('CANCEL') ? 'Cancelled' : state.includes('PROGRESS') || state.includes('LIVE') ? 'In progress' : 'Upcoming'
-  const attendance = getMentorSessionAttendanceLabel(session)
-  return {
-    id: session.bookingId,
-    mentorId: String(session.mentor?.id ?? ''),
-    date,
-    time: `${timeFormatter.format(slotStart)}–${timeFormatter.format(slotEnd)}`,
-    mentor: session.mentor?.name || '—',
-    mentorEmail: session.mentor?.email || '',
-    student: session.student?.name || '—',
-    studentEmail: session.student?.email || '',
-    credits: session.creditsLeft ?? 0,
-    creditsAssigned: session.creditsAssigned ?? 0,
-    batch: session.batchName || '—',
-    status,
-    attendance,
-    mentorRating: session.mentorRating ?? null,
-    studentRating: session.studentRating ?? null,
-    recording: Boolean(session.recordingUrl),
-    recordingUrl: session.recordingUrl,
-    recordingStatus: session.recordingStatus ?? null,
-    slotStart: session.slotStart,
-    slotEnd: session.slotEnd,
-    session,
-  }
-}
-
-/**
- * Card status from the server's joinStatus, and each person's line from joined /
- * inMeeting / leftAt. Never from notJoined: it only fills 5 min after the start.
- */
-function getLiveCardProps(session: CourseLiveMentorSession) {
-  const { status, label: statusLabel, tone } = getLiveJoinStatusDisplay(session)
-  const mentorPresence = getLiveParticipantPresence(session.mentor)
-  const studentPresence = getLiveParticipantPresence(session.student)
-  // Nudge whoever isn't in the call, once the session has started and until it ends
-  const canNudge = status !== 'starting_soon' && status !== 'ended'
-
-  const slotStart = new Date(session.slotStart)
-  const slotEnd = new Date(session.slotEnd)
-  const minutesAgo = session.minutesSinceStart ?? Math.floor((Date.now() - slotStart.getTime()) / 60_000)
-  const started = minutesAgo < 0 ? `Starts in ${Math.abs(minutesAgo)} min` : `Started ${minutesAgo} min ago`
-  const fmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
-  const time = `${fmt.format(slotStart)}–${fmt.format(slotEnd)}`
-
-  const initials = (name: string) => name.split(' ').map((n) => n[0] ?? '').join('').slice(0, 2).toUpperCase()
-
-  return {
-    status,
-    tone,
-    statusLabel,
-    started,
-    time,
-    mentorPresence,
-    studentPresence,
-    nudgeMentor: canNudge && mentorPresence.presence !== 'in_meeting',
-    nudgeStudent: canNudge && studentPresence.presence !== 'in_meeting',
-    // Cancel needs attention states; a session in progress or ended is left alone
-    canCancel: status !== 'in_progress' && status !== 'ended',
-    initials,
-  }
-}
-
 /**
  * Date range presets: a slot-start lower bound only, so upcoming sessions in the
  * course stay visible ("Last 30 days" = booked for any time from 30 days ago on).
@@ -157,6 +86,9 @@ export default function MentorshipPage() {
   const currentRole = pathname.split('/')[1]?.toLowerCase()
   const isAdminRoute = currentRole === 'admin'
   const isOpsRoute = currentRole === 'ops' || user?.rolesList?.[0]?.toLowerCase() === 'ops'
+  // Ops see a course's mentorship (when View Mentorship is on) but can't act on it: joining
+  // and cancelling are Admin / Super Admin only on the server, so no Join or Cancel buttons
+  const canManageSessions = !isOpsRoute
   const { courses, loading: coursesLoading } = useBootcamps({ limit: 1000, searchTerm: '', offset: 0 })
   const course = courses.find((item) => String(item.id) === String(courseId))
   // Every role filters on the server, scoped to this course (bootcampId): the
@@ -191,10 +123,12 @@ export default function MentorshipPage() {
   )
   const { cancelSession, isCancelling, error: cancelError } = useAdminCancelMentorSession()
   const [sessionToCancel, setSessionToCancel] = useState<CancelSessionDetails | null>(null)
-  const [cancelDialogVariant, setCancelDialogVariant] = useState<'default' | 'session-panel'>('default')
   const [sessionToView, setSessionToView] = useState<MentorshipBooking | null>(null)
   // Full details (incl. the server's timeline) for the session in the panel
-  const { details: sessionDetails, loadingBookingId: detailsLoadingId, fetchDetails, clearDetails } = useMentorSessionDetails()
+  const { details: sessionDetails, fetchDetails, clearDetails } = useMentorSessionDetails()
+  // A Live now card's Details/Cancel that is loading the session. Its own state, so a
+  // table row's View (which loads the timeline too) doesn't show "Opening…" on a card.
+  const [liveOpening, setLiveOpening] = useState<LiveSessionOpening | null>(null)
   const panelTimeline = sessionDetails && sessionToView && sessionDetails.bookingId === sessionToView.id
     ? sessionDetails.timeline
     : null
@@ -207,12 +141,45 @@ export default function MentorshipPage() {
 
   /** Live now card: a live session has no credits/recording/feedback, so load the full session first */
   const openLiveSessionDetails = useCallback(async (bookingId: number) => {
+    setLiveOpening({ bookingId, action: 'details' })
     const details = await fetchDetails(bookingId)
+    setLiveOpening(null)
     if (details) {
-      setSessionToView(toBooking(details))
+      setSessionToView(toMentorshipBooking(details))
     } else {
       toast.error({ title: "Couldn't open session details", description: 'Please try again in a moment.' })
     }
+  }, [fetchDetails])
+
+  /** Every Cancel opens the same window, which shows the course, batch and credits */
+  const cancelDetailsFor = (booking: MentorshipBooking): CancelSessionDetails => ({
+    bookingId: booking.id,
+    mentor: booking.mentor,
+    student: booking.student,
+    slotStart: booking.slotStart,
+    slotEnd: booking.slotEnd,
+    courseName: booking.session.courseName || course?.name,
+    batchName: booking.session.batchName,
+    creditsLeft: booking.session.creditsLeft,
+    creditsAssigned: booking.session.creditsAssigned,
+  })
+
+  /** Live now Cancel: a card has no credits or batch, so load the session first (falls back to the card) */
+  const openLiveCancel = useCallback(async (session: CourseLiveMentorSession) => {
+    setLiveOpening({ bookingId: session.bookingId, action: 'cancel' })
+    const details = await fetchDetails(session.bookingId)
+    setLiveOpening(null)
+    setSessionToCancel({
+      bookingId: session.bookingId,
+      mentor: session.mentor.name,
+      student: session.student.name,
+      slotStart: session.slotStart,
+      slotEnd: session.slotEnd,
+      courseName: details?.courseName ?? session.bootcampName,
+      batchName: details?.batchName ?? session.batchName ?? null,
+      creditsLeft: details?.creditsLeft,
+      creditsAssigned: details?.creditsAssigned,
+    })
   }, [fetchDetails])
 
   // ?session=<bookingId> (the org page's Live now "Details" link) opens that session's panel
@@ -238,17 +205,17 @@ export default function MentorshipPage() {
   }, [clearDetails, pathname, router, searchParams])
   const resetBookingsPage = () => {
     setOffset(0)
-    if (searchParams.get('page') === '1') return
+    if (!searchParams.has('page')) return
     const params = new URLSearchParams(searchParams.toString())
-    params.set('page', '1')
-    router.replace(`${pathname}?${params.toString()}`, { scroll: false })
+    params.delete('page')
+    router.replace(params.size ? `${pathname}?${params.toString()}` : pathname, { scroll: false })
   }
   useEffect(() => {
     setSelectedBatchId('')
     setSelectedMentorId('')
     resetBookingsPage()
   }, [courseId])
-  const bookings = useMemo(() => apiSessions.map(toBooking), [apiSessions])
+  const bookings = useMemo(() => apiSessions.map(toMentorshipBooking), [apiSessions])
   const hasNextPage = sessionsTotal !== null ? offset + pageLimit < sessionsTotal : apiSessions.length === pageLimit
 
   // Live Now — real API (orgId required, bootcampId scopes to this course)
@@ -256,18 +223,6 @@ export default function MentorshipPage() {
 
   // Admins join through a registered Zoom link (no registration form / waiting room)
   const { joinSession, joiningBookingId } = useAdminJoinMentorSession(courseId)
-
-  const [liveRefreshedAt, setLiveRefreshedAt] = useState('')
-  const [copiedEmailKey, setCopiedEmailKey] = useState<string | null>(null)
-  const copyFeedbackTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => () => {
-    if (copyFeedbackTimeout.current) clearTimeout(copyFeedbackTimeout.current)
-  }, [])
-
-  const handleRefreshLive = async () => {
-    await refetchLive()
-    setLiveRefreshedAt('Updated just now')
-  }
 
   const goToExportPage = () => {
     const params = new URLSearchParams()
@@ -281,20 +236,10 @@ export default function MentorshipPage() {
     router.push(`${pathname}/export?${params.toString()}`)
   }
 
-  const copyEmail = async (text: string, key: string) => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopiedEmailKey(key)
-      if (copyFeedbackTimeout.current) clearTimeout(copyFeedbackTimeout.current)
-      copyFeedbackTimeout.current = setTimeout(() => setCopiedEmailKey(null), 1500)
-    } catch { /* Clipboard may be unavailable in preview. */ }
-  }
-
   const confirmCancellation = useCallback(async (bookingId: number, askedBy: AdminSessionCancellationAskedBy, cancellationCategory: string, reason: string) => {
     const succeeded = await cancelSession(courseId, bookingId, { askedBy, cancellationCategory, reason })
     if (succeeded) {
       setSessionToCancel(null)
-      setCancelDialogVariant('default')
       // Counts change too (a cancelled session moves to the Cancelled tab)
       await Promise.all([refetchSessions(), refetchLive(), refetchMetrics()])
     }
@@ -371,188 +316,19 @@ export default function MentorshipPage() {
       {metricsError && <p role="alert" className="text-xs text-red-600">{metricsError}</p>}
 
       {/* ── Live Now ── */}
-      <Card className="shadow-none">
-        <CardContent className="p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              {!liveLoadingFinal && liveSessions.length === 0
-                ? <VideoOff className="h-3.5 w-3.5 text-muted-foreground" />
-                : <span className="h-2.5 w-2.5 rounded-full bg-red-500" />
-              }
-              <h2 className="font-semibold text-base">Live now</h2>
-              {!liveLoadingFinal && liveSessions.length === 0
-                ? <span className="text-xs text-muted-foreground">· Nothing live</span>
-                : <span className="text-xs text-muted-foreground">
-                    {liveLoadingFinal
-                      ? 'Loading…'
-                      : `${liveTotal} session${liveTotal !== 1 ? 's' : ''} · ${needsAttentionCount} need attention${liveRefreshedAt ? ` · ${liveRefreshedAt}` : ''}`}
-                  </span>
-              }
-            </div>
-            <Button variant="outline" size="sm" onClick={handleRefreshLive} disabled={liveLoadingFinal}>
-              <RefreshCw className={`mr-2 h-3.5 w-3.5 ${liveLoadingFinal ? 'animate-spin' : ''}`} />Refresh
-            </Button>
-          </div>
-
-          {liveStaleFinal && (
-            <div className="mb-3 flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-400">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              Could not refresh live sessions — showing data that may be out of date. Click Refresh to try again.
-            </div>
-          )}
-
-          {liveLoadingFinal && (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="rounded-lg border border-border bg-card p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Skeleton className="h-3.5 w-24" />
-                    <Skeleton className="h-3 w-16" />
-                  </div>
-                  <Skeleton className="h-3 w-40" />
-                  <div className="space-y-1.5 pt-1">
-                    <div className="flex items-center gap-1.5">
-                      <Skeleton className="h-5 w-5 rounded-full shrink-0" />
-                      <div className="space-y-1 flex-1">
-                        <Skeleton className="h-3 w-28" />
-                        <Skeleton className="h-2.5 w-20" />
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <Skeleton className="h-5 w-5 rounded-full shrink-0" />
-                      <div className="space-y-1 flex-1">
-                        <Skeleton className="h-3 w-28" />
-                        <Skeleton className="h-2.5 w-20" />
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex gap-1.5 pt-1">
-                    <Skeleton className="h-7 w-24 rounded-md" />
-                    <Skeleton className="h-7 w-16 rounded-md" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {!liveLoadingFinal && liveSessions.length === 0 && (
-            <div className="rounded-lg border border-dashed border-border p-10 flex flex-col items-center gap-3 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-                <Video className="h-5 w-5 text-muted-foreground" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-foreground">No sessions are live right now</p>
-              </div>
-            </div>
-          )}
-
-          {!liveLoadingFinal && liveSessions.length > 0 && (
-            <div className="max-h-[500px] overflow-y-auto pr-1 scrollbar-thin">
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {liveSessions.map((session) => {
-                const { tone, statusLabel, started, time, mentorPresence, studentPresence, nudgeMentor, nudgeStudent, canCancel, initials } = getLiveCardProps(session)
-                const toneClasses = LIVE_TONE_CLASSES[tone]
-                const dotColor = toneClasses.dot
-                const labelColor = toneClasses.label
-                return (
-                  <article key={session.bookingId} className={`rounded-lg border bg-card p-3 ${toneClasses.card}`}>
-
-                    {/* Row 1 — status + elapsed */}
-                    <div className="flex items-center justify-between gap-1">
-                      <span className={`flex items-center gap-1 text-[11px] font-semibold ${labelColor}`}>
-                        <span className={dotColor}>●</span>
-                        {statusLabel}
-                      </span>
-                      <span className="shrink-0 text-[10px] text-muted-foreground">{started}</span>
-                    </div>
-
-                    {/* Row 2 — time + bootcamp */}
-                    <p className="mt-1 truncate text-left text-[11px] text-muted-foreground">
-                      {time}{session.bootcampName && <> · <span className="font-medium text-foreground">{session.bootcampName}</span></>}
-                    </p>
-
-                    {/* Person rows */}
-                    <div className="mt-2 space-y-1.5">
-                      {([
-                        { person: session.mentor, role: 'Mentor', presence: mentorPresence, avatarClass: 'bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-400' },
-                        { person: session.student, role: 'Student', presence: studentPresence, avatarClass: 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-400' },
-                      ] as const).map(({ person, role, presence, avatarClass }) => (
-                        <div key={person.id} className="flex items-start gap-1.5">
-                          <Avatar className="mt-0.5 h-5 w-5 shrink-0">
-                            <AvatarFallback className={`text-[8px] font-bold ${avatarClass}`}>{initials(person.name)}</AvatarFallback>
-                          </Avatar>
-                          <div className="min-w-0 text-left">
-                            <div className="flex flex-wrap items-baseline gap-x-1">
-                              <span className="truncate text-xs font-semibold text-foreground">{person.name}</span>
-                              <span className="shrink-0 text-[10px] text-muted-foreground">· {role}</span>
-                            </div>
-                            <p className={`text-left text-[10px] leading-tight ${presence.presence === 'in_meeting' ? 'text-muted-foreground' : presence.presence === 'left' ? 'font-medium text-amber-600' : role === 'Mentor' ? 'font-medium text-red-500' : 'font-medium text-amber-500'}`}>
-                              {presence.label}
-                            </p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Primary actions */}
-                    <div className="mt-2.5 flex items-center gap-1.5">
-                      <Button
-                        size="sm"
-                        disabled={!session.meetingLink || joiningBookingId === session.bookingId}
-                        className="h-6 bg-[#28622f] px-2.5 text-[11px] font-medium hover:bg-[#204f26]"
-                        onClick={() => void joinSession(session.bookingId)}
-                      >
-                        {joiningBookingId === session.bookingId ? 'Joining…' : 'Join session'}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-6 bg-white px-2 text-[11px]"
-                        disabled={detailsLoadingId === session.bookingId}
-                        onClick={() => void openLiveSessionDetails(session.bookingId)}
-                      >
-                        {detailsLoadingId === session.bookingId ? 'Opening…' : 'Details'}
-                      </Button>
-                      {nudgeMentor && (
-                        <Button size="sm" variant="outline" className="h-6 w-[136px] shrink-0 justify-center bg-white px-2 text-[11px]" onClick={() => copyEmail(session.mentor.email, `${session.bookingId}:mentor`)}>
-                          <Mail className="mr-1 h-3 w-3" />{copiedEmailKey === `${session.bookingId}:mentor` ? 'Copied!' : 'Copy Mentor email'}
-                        </Button>
-                      )}
-                      {nudgeStudent && (
-                        <Button size="sm" variant="outline" className="h-6 w-[136px] shrink-0 justify-center bg-white px-2 text-[11px]" onClick={() => copyEmail(session.student.email, `${session.bookingId}:student`)}>
-                          <Mail className="mr-1 h-3 w-3" />{copiedEmailKey === `${session.bookingId}:student` ? 'Copied!' : 'Copy Student email'}
-                        </Button>
-                      )}
-                      {canCancel && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-6 border-red-200 bg-white px-2 text-[11px] text-red-600 hover:bg-red-50 hover:text-red-700"
-                          onClick={() => {
-                            setCancelDialogVariant('default')
-                            setSessionToCancel({
-                              bookingId: session.bookingId,
-                              mentor: session.mentor.name,
-                              student: session.student.name,
-                              slotStart: session.slotStart,
-                              slotEnd: session.slotEnd,
-                              courseName: session.bootcampName,
-                            })
-                          }}
-                        >
-                          Cancel
-                        </Button>
-                      )}
-                    </div>
-
-                  </article>
-                )
-              })}
-            </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <LiveMentorSessionsSection
+        sessions={liveSessions}
+        total={liveTotal}
+        needsAttentionCount={needsAttentionCount}
+        loading={liveLoadingFinal}
+        stale={liveStaleFinal}
+        onRefresh={refetchLive}
+        joiningBookingId={joiningBookingId}
+        onJoin={canManageSessions ? (bookingId) => void joinSession(bookingId) : undefined}
+        opening={liveOpening}
+        onDetails={(session) => void openLiveSessionDetails(session.bookingId)}
+        onCancel={canManageSessions ? (session) => void openLiveCancel(session) : undefined}
+      />
 
       <MentorshipBookingsTable
         bookings={bookings}
@@ -580,17 +356,16 @@ export default function MentorshipPage() {
         recordingsOnly={recordingsOnly}
         onRecordingsOnlyChange={setRecordingsOnly}
         onView={openBookingDetails}
-        onCancel={(booking) => { setCancelDialogVariant('default'); setSessionToCancel({ bookingId: booking.id, mentor: booking.mentor, student: booking.student, slotStart: booking.slotStart, slotEnd: booking.slotEnd }) }}
+        onCancel={canManageSessions ? (booking) => setSessionToCancel(cancelDetailsFor(booking)) : undefined}
         loading={sessionsLoading || coursesLoading}
         error={sessionsError}
       />
       <CancelMentorSessionDialog
         open={Boolean(sessionToCancel)}
         session={sessionToCancel}
-        variant={cancelDialogVariant}
         submitting={isCancelling}
         error={cancelError}
-        onOpenChange={(open) => { if (!open) { setSessionToCancel(null); setCancelDialogVariant('default') } }}
+        onOpenChange={(open) => { if (!open) setSessionToCancel(null) }}
         onConfirm={confirmCancellation}
       />
       <MentorSessionDetailsPanel
@@ -598,22 +373,10 @@ export default function MentorshipPage() {
         timeline={panelTimeline}
         open={Boolean(sessionToView)}
         onOpenChange={(open) => { if (!open) closeSessionDetails() }}
-        onCancel={(booking) => {
-          const session = booking.session
-          setCancelDialogVariant('session-panel')
-          setSessionToCancel({
-            bookingId: booking.id,
-            mentor: booking.mentor,
-            student: booking.student,
-            slotStart: booking.slotStart,
-            slotEnd: booking.slotEnd,
-            courseName: session.courseName,
-            batchName: session.batchName,
-            creditsLeft: session.creditsLeft,
-            creditsAssigned: session.creditsAssigned,
-          })
+        onCancel={canManageSessions ? (booking) => {
+          setSessionToCancel(cancelDetailsFor(booking))
           closeSessionDetails()
-        }}
+        } : undefined}
       />
     </main>
   )

@@ -931,7 +931,7 @@ export default function SessionsPage() {
                   {selectedSession && (isCancelledValue(selectedSession.status) || isCancelledValue(selectedSession.sessionLifecycleState)) && (
                     <div className="mt-4 space-y-3  bg-red-50/50 dark:bg-red-900/20 text-left">
                       <p className="text-base font-semibold text-red-950 dark:text-red-400">Cancellation Details</p>
-                      <div className="space-y-2 text-sm text-red-800">
+                      <div className="space-y-2 text-sm text-red-800 dark:text-red-300">
                         {/* {selectedSession.cancelledBy && (
                           <div className="flex gap-2">
                             <span className="font-semibold">Cancelled By:</span>
@@ -1066,7 +1066,7 @@ export default function SessionsPage() {
                     </Button>
                     {completeError && <p className="text-sm text-red-500">{completeError}</p>}
                     {completionData?.message && (
-                      <p className="text-sm text-green-700">{completionData.message}</p>
+                      <p className="text-sm text-green-700 dark:text-green-300">{completionData.message}</p>
                     )}
                   </div>
                 )}
@@ -1078,9 +1078,9 @@ export default function SessionsPage() {
                     {isAlreadySubmitted ? (
                       <div className="space-y-3">
                         <p className="text-base font-semibold">Mentor Feedback</p>
-                        <div className="rounded-xl border p-4 space-y-3 bg-gray-50/50">
+                        <div className="rounded-xl border p-4 space-y-3 bg-gray-50/50 dark:bg-muted/30">
                           <div className="flex items-center gap-2">
-                            <span className="text-sm font-medium text-gray-500">Rating:</span>
+                            <span className="text-sm font-medium text-gray-500 dark:text-muted-foreground">Rating:</span>
                             <div className="flex items-center gap-1">
                               {Array.from({ length: 5 }).map((_, i) => {
                                 const ratingVal = Number(currentFeedbackDraft.rating)
@@ -1159,7 +1159,7 @@ export default function SessionsPage() {
                         </Button>
                         {feedbackError && <p className="text-sm text-red-500">{feedbackError}</p>}
                         {feedbackData?.message && (
-                          <p className="text-sm text-green-700">{feedbackData.message}</p>
+                          <p className="text-sm text-green-700 dark:text-green-300">{feedbackData.message}</p>
                         )}
                       </div>
                     )}

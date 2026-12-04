@@ -103,7 +103,7 @@ const Navbar = () => {
             icon: Settings,
             active: `/${role}/organizations/${orgId}/settings`,
         },
-        ...(isSuperAdmin || userRole === 'admin' ? [{
+        ...(hasMentorshipCourse && (userRole === 'admin' || isSuperAdmin) ? [{
             name: 'Mentorship',
             href: `/${role}/organizations/${orgId}/mentorship`,
             icon: Video,
