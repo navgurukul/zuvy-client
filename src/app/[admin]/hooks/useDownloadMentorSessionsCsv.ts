@@ -45,10 +45,34 @@ const getStatus = (session: OrganizationMentorSession) => {
 // Same labels as the bookings table
 const getJoinStatus = (session: OrganizationMentorSession) => getMentorSessionAttendanceLabel(session)
 
-const createCsv = (sessions: OrganizationMentorSession[]) => {
-  const headers = ['Booking ID', 'Course', 'Batch', 'Mentor name', 'Mentor email', 'Student name', 'Student email', 'Credits used', 'Credits left', 'Session date', 'Start', 'End', 'Status', 'Join status', 'Mentor joined at', 'Student joined at', 'Mentor rating', 'Student rating', 'Recording URL']
-  const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`
-  const rows = sessions.map((session) => [
+/** "admin" is how the server records an Ops cancellation */
+const WHO_LABEL: Record<string, string> = { admin: 'Ops', ops: 'Ops', mentor: 'Mentor', student: 'Student' }
+const who = (value?: string | null) => (value ? WHO_LABEL[value.toLowerCase()] ?? value : '')
+
+const feedbackText = (feedback: OrganizationMentorSession['studentFeedback']) =>
+  typeof feedback === 'string' ? feedback : feedback?.notes ?? ''
+
+/**
+ * Columns of the bookings CSV, in file order. The first 19 are the ones the Download
+ * CSV page previews ("How the file opens in Google Sheets"); the rest follow to the right.
+ */
+export const MENTOR_SESSION_CSV_HEADERS = [
+  'Booking ID', 'Course', 'Batch', 'Mentor name', 'Mentor email', 'Student name', 'Student email',
+  'Credits used', 'Credits left', 'Session date', 'Start', 'End', 'Status', 'Join status',
+  'Mentor joined at', 'Student joined at', 'Mentor rating', 'Student rating', 'Recording URL',
+  'Booked at', 'Cancelled by', 'Cancel requested by', 'Cancel reason', 'Cancellation note',
+  'Recording status', 'Mentor notes', 'Areas to improve', 'Student feedback',
+] as const
+/** How many leading columns the preview shows */
+export const MENTOR_SESSION_CSV_PREVIEW_COLUMNS = 19
+
+/**
+ * One CSV row, as plain text: dates YYYY-MM-DD and times HH:mm (24-hour) in local
+ * time, so Sheets can sort and filter them. The preview uses this too, so it
+ * always matches the file.
+ */
+export function toMentorSessionCsvRow(session: OrganizationMentorSession): string[] {
+  const cells = [
     session.bookingId,
     session.courseName,
     session.batchName,
@@ -68,8 +92,23 @@ const createCsv = (sessions: OrganizationMentorSession[]) => {
     session.mentorRating,
     session.studentRating,
     session.recordingUrl,
-  ])
-  const csv = [headers, ...rows].map((row) => row.map(escape).join(',')).join('\r\n')
+    csvDate(session.bookedAt, true),
+    who(session.cancelledBy),
+    who(session.cancellationAskedBy),
+    session.cancellationCategory,
+    session.cancellationReason,
+    session.recordingStatus,
+    session.mentorNotes ?? (typeof session.mentorFeedback === 'object' ? session.mentorFeedback?.notes : null),
+    session.areasToImprove ?? (typeof session.mentorFeedback === 'object' ? session.mentorFeedback?.areasOfImprovement : null),
+    feedbackText(session.studentFeedback),
+  ]
+  return cells.map((value) => (value === null || value === undefined ? '' : String(value)))
+}
+
+const createCsv = (sessions: OrganizationMentorSession[]) => {
+  const escape = (value: string) => `"${value.replace(/"/g, '""')}"`
+  const rows = sessions.map(toMentorSessionCsvRow)
+  const csv = [[...MENTOR_SESSION_CSV_HEADERS], ...rows].map((row) => row.map(escape).join(',')).join('\r\n')
   return new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' })
 }
 
@@ -91,8 +130,12 @@ export function useDownloadMentorSessionsCsv(
   const [error, setError] = useState<string | null>(null)
   const { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, to, search } = filters
 
-  /** Resolves true when the file was saved, so callers can close their dialog only on success */
-  const downloadCsv = useCallback(async (): Promise<boolean> => {
+  /**
+   * Resolves true when the file was saved, so callers can close their dialog only on
+   * success. `filename` (without .csv) is the name the page showed the user; it wins
+   * over the default, but not over a name the server sends.
+   */
+  const downloadCsv = useCallback(async (options: { filename?: string } = {}): Promise<boolean> => {
     if (!orgId || !bootcampId) {
       setError('Organization and course are required to export bookings.')
       return false
@@ -116,7 +159,7 @@ export function useDownloadMentorSessionsCsv(
 
       const disposition = String(response.headers['content-disposition'] || '')
       const filename = disposition.match(/filename\*?=(?:UTF-8''|\")?([^;\"]+)/i)?.[1]
-        || `mentorship-bookings-${bootcampId}.csv`
+        || (options.filename ? `${options.filename}.csv` : `mentorship-bookings-${bootcampId}.csv`)
       saveFile(file, decodeURIComponent(filename.replace(/\"/g, '').trim()))
       return true
     } catch (requestError) {

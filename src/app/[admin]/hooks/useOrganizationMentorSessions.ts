@@ -30,6 +30,13 @@ export interface OrganizationMentorSession {
   completedAt?: string | null
   cancelledBy?: string | null
   cancellationReason?: string | null
+  /** Who asked for an Ops cancellation: student | mentor | ops */
+  cancellationAskedBy?: string | null
+  /** Ops cancellation reason category, e.g. "Emergency" */
+  cancellationCategory?: string | null
+  /** The mentor's feedback, split by the server */
+  mentorNotes?: string | null
+  areasToImprove?: string | null
   joinedAt?: string | null
   leftAt?: string | null
   nextEligibleDate?: string | null
