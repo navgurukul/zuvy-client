@@ -37,7 +37,7 @@ import {
 } from "@/components/ui/dialog"
 
 // ─── Constants ────────────────────────────────────────────────────────────────
-const durationOptions = [5, 30, 45, 60, 90]
+const durationOptions = [30, 45, 60, 90]
 const defaultStartTime = "09:00"
 const defaultDurationMinutes = "60"
 
