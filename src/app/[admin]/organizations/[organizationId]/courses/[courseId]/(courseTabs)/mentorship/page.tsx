@@ -202,10 +202,10 @@ export default function MentorshipPage() {
   }, [clearDetails, pathname, router, searchParams])
   const resetBookingsPage = () => {
     setOffset(0)
-    if (searchParams.get('page') === '1') return
+    if (!searchParams.has('page')) return
     const params = new URLSearchParams(searchParams.toString())
-    params.set('page', '1')
-    router.replace(`${pathname}?${params.toString()}`, { scroll: false })
+    params.delete('page')
+    router.replace(params.size ? `${pathname}?${params.toString()}` : pathname, { scroll: false })
   }
   useEffect(() => {
     setSelectedBatchId('')
