@@ -12,6 +12,7 @@ import {
   useAdminMentorExport,
 } from '@/app/[admin]/hooks/useAdminMentorExport'
 import { DownloadCsvDialog } from '@/app/[admin]/_components/DownloadCsvDialog'
+import { safeReturnTo } from '@/utils/returnTo'
 
 /*
  * Org-level Download CSV page, opened from the org Mentorship page with its filters:
@@ -53,7 +54,8 @@ export default function OrgMentorshipExportPage() {
   const searchParams = useSearchParams()
   const [dialogOpen, setDialogOpen] = useState(false)
 
-  const mentorshipHref = pathname.replace(/\/export$/, '')
+  // Back to the Mentorship page as it was (its filters), else its plain URL
+  const mentorshipHref = safeReturnTo(searchParams.get('returnTo')) ?? pathname.replace(/\/export$/, '')
 
   // Filters from the org Mentorship page (default: today, all courses, like that page)
   const bootcampId = Number(searchParams.get('bootcampId')) || undefined
