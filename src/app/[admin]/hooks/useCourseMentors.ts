@@ -55,7 +55,7 @@ export function useCourseMentors(
     setError(null)
     try {
       const response = await api.get<CourseMentorsResponse>('/course-admin/mentors', {
-        params: { orgId, bootcampId, hasBookedSessions: true },
+        params: { orgId, bootcampId },
       })
       setMentors(normalizeMentors(response.data))
     } catch (requestError) {

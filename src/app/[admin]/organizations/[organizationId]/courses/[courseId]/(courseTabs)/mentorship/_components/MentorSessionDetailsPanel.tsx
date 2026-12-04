@@ -29,7 +29,8 @@ type Props = {
     timeline?: MentorSessionTimelineEvent[] | null
     open: boolean
     onOpenChange: (open: boolean) => void
-    onCancel: (booking: MentorshipBooking) => void
+    /** Left out for view-only users (Ops): no "Cancel session" */
+    onCancel?: (booking: MentorshipBooking) => void
 }
 
 /** Design tokens for the panel (Session detail sheet) */
@@ -495,8 +496,8 @@ export function MentorSessionDetailsPanel({
                             </p>
                         )}
                 </section>
-                {/* Ops can cancel any session that hasn't ended, including a live one */}
-                {(booking.status === 'Upcoming' || booking.status === 'In progress') && (
+                {/* Admins can cancel any session that hasn't ended, including a live one (not shown to the Ops role) */}
+                {onCancel && (booking.status === 'Upcoming' || booking.status === 'In progress') && (
                     <div className="border-t border-border pt-5">
                         <Button
                             type="button"

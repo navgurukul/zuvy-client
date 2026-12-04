@@ -25,20 +25,21 @@ const MINUTE_MS = 60 * 1000
 const DAY_HOURS = 24
 const MONTH_DAYS = 30
 
-function formatTimeUntilSession(startTime: number, now = Date.now()) {
+/** Time left before the session, e.g. "45 minutes", "2 hours", "3 days, 4 hours"; null once it has started */
+function formatTimeUntilSession(startTime: number, now = Date.now()): string | null {
     const remainingMs = startTime - now
-    if (remainingMs <= 0) return 'Session started'
+    if (remainingMs <= 0) return null
 
     const totalHours = remainingMs / HOUR_MS
     const unit = (value: number, name: string) =>
         `${value} ${name}${value === 1 ? '' : 's'}`
 
     if (remainingMs < HOUR_MS) {
-        return `In ${unit(Math.ceil(remainingMs / MINUTE_MS), 'minute')}`
+        return unit(Math.ceil(remainingMs / MINUTE_MS), 'minute')
     }
 
     if (totalHours < DAY_HOURS) {
-        return `In ${unit(Math.ceil(totalHours), 'hour')}`
+        return unit(Math.ceil(totalHours), 'hour')
     }
 
     const wholeHours = Math.floor(totalHours)
@@ -47,12 +48,12 @@ function formatTimeUntilSession(startTime: number, now = Date.now()) {
         const months = Math.floor(totalDays / MONTH_DAYS)
         const days = totalDays % MONTH_DAYS
         const hours = wholeHours % DAY_HOURS
-        return `In ${unit(months, 'month')}, ${unit(days, 'day')}, ${unit(hours, 'hour')}`
+        return `${unit(months, 'month')}, ${unit(days, 'day')}, ${unit(hours, 'hour')}`
     }
 
     const days = Math.floor(wholeHours / DAY_HOURS)
     const hours = wholeHours % DAY_HOURS
-    return `In ${unit(days, 'day')}, ${unit(hours, 'hour')}`
+    return `${unit(days, 'day')}, ${unit(hours, 'hour')}`
 }
 
 export type CancelSessionDetails = {
@@ -143,7 +144,7 @@ export function CancelMentorSessionDialog({
                 <div className="mb-2 text-end font-semibold text-muted-foreground">
                     <span className="rounded-full bg-warning/15 px-2 py-1 normal-case tracking-normal text-warning-dark">
                         ●{' '}
-                        {timeUntilSession}
+                        {timeUntilSession ? `In ${timeUntilSession}` : 'Session started'}
                     </span>
                 </div>
                 <DialogTitle className="text-base text-start font-semibold">

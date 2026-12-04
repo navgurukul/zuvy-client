@@ -26,6 +26,7 @@ import {
     ExternalLink
 } from 'lucide-react'
 import {CourseLayoutSkeleton} from '@/app/[admin]/organizations/[organizationId]/courses/[courseId]/_components/adminSkeleton'
+import { useOrganizationMentorSessionMetrics } from '@/app/[admin]/hooks/useOrganizationMentorSessionMetrics'
 
 function CourseLayout() {
     const router = useRouter()
@@ -42,7 +43,20 @@ function CourseLayout() {
     // (this layout stays mounted; the tab links drop the query).
     const [returnTo] = useState(() => safeReturnTo(searchParams.get('returnTo')))
     const role = pathname.split('/')[1]
-    const isInstructorRole = role?.toLowerCase() === 'instructor' || userRole === 'instructor'
+    // Mentorship tab: Admin and Super Admin always; Ops only for a course with View
+    // Mentorship enabled (the metrics response says so, and is refused without the
+    // grant); no other role. Ops opening the URL without it get the page's error screen.
+    const isOrgAdmin = userRole === 'admin' || userRole === 'super_admin'
+    const isOpsRole = role?.toLowerCase() === 'ops' || userRole === 'ops'
+    const resolvedCourseId = Array.isArray(courseId) ? courseId[0] : courseId
+    const { metrics: mentorshipMetrics } = useOrganizationMentorSessionMetrics(
+        orgId ?? undefined,
+        resolvedCourseId,
+        isOpsRole && !isOrgAdmin && mentorshipEnabled
+    )
+    const canViewMentorship =
+        mentorshipEnabled &&
+        (isOrgAdmin || (isOpsRole && mentorshipMetrics?.viewMentorship === true))
     const [loading, setLoading] = useState(true)
 
     const courseMenu = [
@@ -170,7 +184,7 @@ if (loading) {
                                         case 'Submissions':
                                             return Permissions?.viewSubmission;
                                         case 'Mentorship':
-                                            return !isInstructorRole && mentorshipEnabled;
+                                            return canViewMentorship;
                                         case 'Settings':
                                             return Permissions?.viewSetting;
                                         default:

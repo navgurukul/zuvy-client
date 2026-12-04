@@ -49,7 +49,8 @@ type Props = {
   recordingsOnly: boolean
   onRecordingsOnlyChange: (value: boolean) => void
   onView: (booking: MentorshipBooking) => void
-  onCancel: (booking: MentorshipBooking) => void
+  /** Left out for view-only users (Ops): no Cancel button */
+  onCancel?: (booking: MentorshipBooking) => void
   loading?: boolean
   error?: string | null
 }
