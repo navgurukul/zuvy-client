@@ -19,9 +19,10 @@ import { useSaveAssessmentDraft } from '@/hooks/useSaveAssessmentDraftEval';
 import { useGetAiAssessmentsByChapter } from '@/hooks/useGetAiAsssessmentEval';
 import { toast } from '@/components/ui/use-toast';
 import { usePathname } from 'next/navigation';
-import { useTopicsWithDifficultyLevels } from '@/hooks/useTopicsWithDifficultiesEval';
+import { useGetTopicsWithDifficultyEval } from '@/hooks/adaptiveAssessmentEval/useGetTopicsWithDifficultyEval';
 import { summarizeDistribution } from './distribution';
 import { BandCounts } from './types';
+import { useDetailsStepEval } from './useDetailsStepEval';
 
 const STEPS = ['Details', 'Topics', 'Build Pool', 'Review', 'Settings', 'Publish'];
 
@@ -107,17 +108,54 @@ export default function AssessmentBuilder({
   const pathname = usePathname(); 
     const orgId = +pathname.split('/')[3];
 
+  // Step 1 (Details) on the new adaptive-assessment API: eligibility, create, edit, reopen.
+  const details = useDetailsStepEval({
+    moduleId: _moduleId,
+    chapterId: _chapterId,
+    orgId: Number.isFinite(orgId) && orgId > 0 ? orgId : undefined,
+    a,
+    set,
+    readOnly: !!aiAssessmentId,
+  });
+
   const { questions: bankQuestions } = useQuestionBank();
 
   // Org topics with easy/medium/hard question counts (same list as the Question Bank).
+  // Fetched each time the Topics step opens (guide 3.4), so counts are fresh after generating
+  // questions. Topics with no questions come back with zeros and can still be selected.
   const {
-    fetchTopics: fetchOrgTopics,
-    data: orgTopics,
+    data: rawOrgTopics,
     isLoading: orgTopicsLoading,
-  } = useTopicsWithDifficultyLevels({ org: orgId });
-  useEffect(() => {
-    fetchOrgTopics();
-  }, [fetchOrgTopics]);
+    error: orgTopicsApiError,
+    refetch: refreshOrgTopics,
+  } = useGetTopicsWithDifficultyEval({
+    orgId: Number.isFinite(orgId) && orgId > 0 ? orgId : undefined,
+    enabled: step === 1,
+  });
+  // The API can return the same topic name more than once. Selection works by name, and the
+  // server refuses two selected topics with one name (TOPIC_REPEATED), so keep one row per name:
+  // the one with the most questions, then the lowest id.
+  const orgTopics = useMemo(() => {
+    const byName = new Map<string, (typeof rawOrgTopics)[number]>();
+    rawOrgTopics.forEach((t) => {
+      const key = (t.name ?? '').trim().toLowerCase();
+      if (!key) return;
+      const kept = byName.get(key);
+      const better =
+        !kept ||
+        (t.total ?? 0) > (kept.total ?? 0) ||
+        ((t.total ?? 0) === (kept.total ?? 0) && t.id < kept.id);
+      if (better) byName.set(key, t);
+    });
+    // Keep the API's order.
+    const keep = new Set(byName.values());
+    return rawOrgTopics.filter((t) => keep.has(t));
+  }, [rawOrgTopics]);
+  const orgTopicsError = orgTopicsApiError
+    ? orgTopicsApiError.code || orgTopicsApiError.statusCode
+      ? orgTopicsApiError.message
+      : "Couldn't reach the server. Check your connection and try again."
+    : null;
   const topicAvailability = useMemo(() => {
     const m: Record<string, BandCounts> = {};
     (orgTopics || []).forEach((t) => {
@@ -499,7 +537,8 @@ export default function AssessmentBuilder({
   );
 
   const stepValid = [
-    !!(a.name.trim() && a.objective.trim()),
+    // Step 1: fields are validated when Continue saves them (see useDetailsStepEval).
+    !!aiAssessmentId || (!details.isBlocked && !details.isHydrating && !details.isSaving),
     // Step 2: once generated the configuration is read-only; before that the
     // topics must fill a full set and the bank must hold enough questions.
     !!aiAssessmentId ||
@@ -556,12 +595,14 @@ export default function AssessmentBuilder({
     bankQuestions,
     orgTopics,
     orgTopicsLoading,
-    refreshOrgTopics: fetchOrgTopics,
+    orgTopicsError,
+    refreshOrgTopics,
     topicAvailability,
     distributionSummary,
     moduleId: _moduleId,
     courseId: restProps.courseId,
     chapterId: _chapterId,
+    details,
   };
 
   return (

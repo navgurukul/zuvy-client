@@ -10,7 +10,8 @@ import { StepSettings } from '../steps/StepSettings';
 import { StepPublish } from '../steps/StepPublish';
 import { BuilderState, Question, Chapter, BandCounts } from '../types';
 import { DistributionSummary } from '../distribution';
-import { TopicWithDifficultyLevel } from '@/hooks/hookType';
+import { TopicWithDifficultyEval } from '@/hooks/adaptiveAssessmentEval/types';
+import { DetailsStepEval } from '../useDetailsStepEval';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -65,14 +66,16 @@ interface BuilderScreenProps {
   baselineOptions: Chapter[];
   bankTopics: string[];
   bankQuestions: Question[];
-  orgTopics: TopicWithDifficultyLevel[];
+  orgTopics: TopicWithDifficultyEval[];
   orgTopicsLoading: boolean;
+  orgTopicsError: string | null;
   refreshOrgTopics: () => Promise<unknown>;
   topicAvailability: Record<string, BandCounts>;
   distributionSummary: DistributionSummary;
   moduleId?: number;
   courseId?: any;
   chapterId?: number;
+  details: DetailsStepEval;
 }
 
 export function BuilderScreen({
@@ -116,14 +119,22 @@ export function BuilderScreen({
   bankQuestions,
   orgTopics,
   orgTopicsLoading,
+  orgTopicsError,
   refreshOrgTopics,
   topicAvailability,
   distributionSummary,
   moduleId,
   courseId,
   chapterId,
+  details,
 }: BuilderScreenProps) {
   const [showConfirmGenerate, setShowConfirmGenerate] = useState(false);
+
+  // Leaving Details saves it first (create the draft, or save changed fields); stay if that fails.
+  const goToStep = async (target: number) => {
+    if (step === 0 && target > 0 && !(await details.saveDetails())) return;
+    setStep(target);
+  };
   return (
     <div className="flex flex-col h-full pb-8 dark:bg-card">
       <div className="flex-1 overflow-y-auto px-5 pt-3 pb-3">
@@ -166,7 +177,7 @@ export function BuilderScreen({
                   />
                 )}
                 <button
-                  onClick={() => reachable && setStep(i)}
+                  onClick={() => reachable && goToStep(i)}
                   className={`flex shrink-0 items-center gap-2 border-none bg-transparent p-0 font-[inherit] text-[13px] font-semibold transition-colors ${reachable ? 'cursor-pointer' : 'cursor-not-allowed'} ${labelClass}`}
                 >
                   <span
@@ -181,7 +192,7 @@ export function BuilderScreen({
           })}
         </div>
 
-        {step === 0 && <StepDetails a={a} set={set} isGenerated={!!aiAssessmentId} />}
+        {step === 0 && <StepDetails a={a} set={set} isGenerated={!!aiAssessmentId} details={details} />}
         {step === 1 && (
           <StepTopicsBaseline
             a={a}
@@ -192,6 +203,7 @@ export function BuilderScreen({
             bankQuestions={bankQuestions}
             orgTopics={orgTopics}
             orgTopicsLoading={orgTopicsLoading}
+            orgTopicsError={orgTopicsError}
             refreshOrgTopics={refreshOrgTopics}
             topicAvailability={topicAvailability}
             distributionSummary={distributionSummary}
@@ -262,10 +274,15 @@ export function BuilderScreen({
                 setShowConfirmGenerate(true);
                 return;
               }
-              setStep(step + 1);
+              await goToStep(step + 1);
             }}
           >
-            {step === 2 && !aiAssessmentId ? (
+            {step === 0 && details.isSaving ? (
+              <>
+                <Loader2 size={14} className="animate-spin" />
+                {details.assessment ? 'Saving details...' : 'Creating draft...'}
+              </>
+            ) : step === 2 && !aiAssessmentId ? (
               isSubmittingAssessment ? (
                 <>
                   <Loader2 size={14} className="animate-spin" />
