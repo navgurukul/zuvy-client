@@ -8,7 +8,8 @@ import styles from '../../_components/cources.module.css'
 import TabItem from './TabItem'
 import { getCourseData } from '@/store/store'
 import Link from 'next/link'
-import { useParams, useRouter, usePathname } from 'next/navigation'
+import { useParams, useRouter, usePathname, useSearchParams } from 'next/navigation'
+import { returnToLabel, safeReturnTo } from '@/utils/returnTo'
 import { toast } from '@/components/ui/use-toast'
 import {
     ChevronLeft,
@@ -25,7 +26,6 @@ import {
     ExternalLink
 } from 'lucide-react'
 import {CourseLayoutSkeleton} from '@/app/[admin]/organizations/[organizationId]/courses/[courseId]/_components/adminSkeleton'
-import { useOrganizationMentorSessionMetrics } from '@/app/[admin]/hooks/useOrganizationMentorSessionMetrics'
 
 function CourseLayout() {
     const router = useRouter()
@@ -36,10 +36,13 @@ function CourseLayout() {
     const { courseData, Permissions } = getCourseData()
     const mentorshipEnabled = getCourseData((state) => state.mentorshipByCourseId[Number(courseId)] === true)
     const pathname = usePathname()
+    const searchParams = useSearchParams()
+    // Opened from another page (e.g. the org Mentorship page's "Open a course's full
+    // bookings"): Back returns there. Read once, so it survives switching course tabs
+    // (this layout stays mounted; the tab links drop the query).
+    const [returnTo] = useState(() => safeReturnTo(searchParams.get('returnTo')))
     const role = pathname.split('/')[1]
-    const isOpsRole = role?.toLowerCase() === 'ops' || userRole === 'ops'
-    const resolvedCourseId = Array.isArray(courseId) ? courseId[0] : courseId
-    const { metrics: mentorshipMetrics } = useOrganizationMentorSessionMetrics(orgId ?? undefined, resolvedCourseId, isOpsRole)
+    const isInstructorRole = role?.toLowerCase() === 'instructor' || userRole === 'instructor'
     const [loading, setLoading] = useState(true)
 
     const courseMenu = [
@@ -128,12 +131,12 @@ if (loading) {
         <div className="pl-6 pr-3">
             {/* <Breadcrumb crumbs={crumbs} /> */}
             <Link
-                href={`/${role}/organizations/${orgId}/courses`}
-                className="flex space-x-1 w-[180px] text-foreground mt-8 hover:text-primary"
+                href={returnTo ?? `/${role}/organizations/${orgId}/courses`}
+                className="flex space-x-1 w-fit min-w-[180px] text-foreground mt-8 hover:text-primary"
             >
                 <ChevronLeft size={20} />
                 <p className="inline-flex text-sm font-medium md:ml-2 whitespace-nowrap">
-                    Back to Course Studio
+                    {returnTo ? returnToLabel(returnTo) : 'Back to Course Studio'}
                 </p>
             </Link>
             <h1 className="font-heading text-start font-bold text-3xl text-foreground my-8">
@@ -167,9 +170,7 @@ if (loading) {
                                         case 'Submissions':
                                             return Permissions?.viewSubmission;
                                         case 'Mentorship':
-                                            return (Permissions?.viewSubmission || Permissions?.viewSetting)
-                                                && mentorshipEnabled
-                                                && (!isOpsRole || mentorshipMetrics?.viewMentorship === true);
+                                            return !isInstructorRole && mentorshipEnabled;
                                         case 'Settings':
                                             return Permissions?.viewSetting;
                                         default:

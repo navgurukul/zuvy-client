@@ -12,6 +12,7 @@ import {
   useAdminMentorExport,
 } from '@/app/[admin]/hooks/useAdminMentorExport'
 import { DownloadCsvDialog } from '@/app/[admin]/_components/DownloadCsvDialog'
+import { safeReturnTo } from '@/utils/returnTo'
 
 /*
  * Org-level Download CSV page, opened from the org Mentorship page with its filters:
@@ -53,7 +54,8 @@ export default function OrgMentorshipExportPage() {
   const searchParams = useSearchParams()
   const [dialogOpen, setDialogOpen] = useState(false)
 
-  const mentorshipHref = pathname.replace(/\/export$/, '')
+  // Back to the Mentorship page as it was (its filters), else its plain URL
+  const mentorshipHref = safeReturnTo(searchParams.get('returnTo')) ?? pathname.replace(/\/export$/, '')
 
   // Filters from the org Mentorship page (default: today, all courses, like that page)
   const bootcampId = Number(searchParams.get('bootcampId')) || undefined
@@ -90,7 +92,7 @@ export default function OrgMentorshipExportPage() {
         {/* Back link */}
         <Link
           href={mentorshipHref}
-          className="inline-flex w-fit items-center gap-1 text-sm font-medium text-foreground hover:text-[#2b5e2b]"
+          className="inline-flex w-fit items-center gap-1 text-sm font-medium text-foreground hover:text-[#2b5e2b] dark:hover:text-green-400"
         >
           <ChevronLeft className="h-4 w-4" />
           Back to Mentorship
@@ -111,7 +113,7 @@ export default function OrgMentorshipExportPage() {
             variant="outline"
             onClick={() => setDialogOpen(true)}
             disabled={loading || !data}
-            className="h-10 shrink-0 gap-2 border-[#ebe6e0] bg-white px-3.5 text-sm font-medium text-foreground hover:bg-[#edf8ef] dark:border-border dark:bg-card"
+            className="h-10 shrink-0 gap-2 border-[#ebe6e0] bg-white px-3.5 text-sm font-medium text-foreground hover:bg-[#edf8ef] dark:hover:bg-muted dark:border-border dark:bg-card"
           >
             <Download className="h-4 w-4" />
             Download CSV

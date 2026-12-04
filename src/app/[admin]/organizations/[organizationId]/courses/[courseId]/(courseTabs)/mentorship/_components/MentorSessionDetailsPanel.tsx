@@ -335,7 +335,7 @@ export function MentorSessionDetailsPanel({
                             Student credits
                         </h3>
                         <span
-                            className={`inline-flex items-center gap-1.5 rounded-md px-2 py-[3px] text-xs font-semibold ${booking.credits === 1 ? 'bg-warning-light text-warning-dark' : booking.credits === 0 ? 'bg-destructive-light text-destructive-dark' : 'bg-success-light text-success-dark'}`}
+                            className={`inline-flex items-center gap-1.5 rounded-md px-2 py-[3px] text-xs font-semibold ${booking.credits === 1 ? 'bg-warning-light text-warning-dark dark:bg-warning/15 dark:text-warning-dark' : booking.credits === 0 ? 'bg-destructive-light text-destructive-dark dark:bg-destructive/15 dark:text-destructive-dark' : 'bg-success-light text-success-dark dark:bg-success/15 dark:text-success-dark'}`}
                         >
                             <span className="h-2 w-2 shrink-0 rounded-full bg-current" />
                             {booking.credits} of {booking.creditsAssigned} left

@@ -4,6 +4,7 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { Star, Video } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { OrganizationMentorSession } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
+import { getMentorSessionAttendanceLabel } from '@/utils/mentorSessionAttendance'
 
 export type MentorshipBookingStatus = 'Completed' | 'Missed' | 'Cancelled' | 'Upcoming' | 'In progress'
 
@@ -29,6 +30,40 @@ export type MentorshipBooking = {
   slotStart: string
   slotEnd: string
   session: OrganizationMentorSession
+}
+
+/** A session from the API as a table row / details panel booking (course tab and org Mentorship page) */
+export function toMentorshipBooking(session: OrganizationMentorSession): MentorshipBooking {
+  const slotStart = new Date(session.slotStart)
+  const slotEnd = new Date(session.slotEnd)
+  const date = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(slotStart)
+  const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+  const state = `${session.lifecycleState} ${session.status}`.toUpperCase()
+  const status: MentorshipBooking['status'] = state.includes('COMPLET') ? 'Completed' : state.includes('MISSED') || state.includes('NO_SHOW') ? 'Missed' : state.includes('CANCEL') ? 'Cancelled' : state.includes('PROGRESS') || state.includes('LIVE') ? 'In progress' : 'Upcoming'
+  const attendance = getMentorSessionAttendanceLabel(session)
+  return {
+    id: session.bookingId,
+    mentorId: String(session.mentor?.id ?? ''),
+    date,
+    time: `${timeFormatter.format(slotStart)}–${timeFormatter.format(slotEnd)}`,
+    mentor: session.mentor?.name || '—',
+    mentorEmail: session.mentor?.email || '',
+    student: session.student?.name || '—',
+    studentEmail: session.student?.email || '',
+    credits: session.creditsLeft ?? 0,
+    creditsAssigned: session.creditsAssigned ?? 0,
+    batch: session.batchName || '—',
+    status,
+    attendance,
+    mentorRating: session.mentorRating ?? null,
+    studentRating: session.studentRating ?? null,
+    recording: Boolean(session.recordingUrl),
+    recordingUrl: session.recordingUrl,
+    recordingStatus: session.recordingStatus ?? null,
+    slotStart: session.slotStart,
+    slotEnd: session.slotEnd,
+    session,
+  }
 }
 
 const statusStyle: Record<MentorshipBookingStatus, string> = {
