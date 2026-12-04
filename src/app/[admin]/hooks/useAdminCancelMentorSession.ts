@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { api } from '@/utils/axios.config'
+import { toast } from '@/components/ui/use-toast'
 
 /** Matches the server's AdminCancelSessionDto.askedBy */
 export type AdminSessionCancellationAskedBy = 'student' | 'mentor' | 'ops'
@@ -37,10 +38,16 @@ export function useAdminCancelMentorSession() {
         payload,
       )
       setMessage(response.data.message)
+      toast.success({
+        title: 'Session cancelled',
+        description: response.data.message || 'The mentorship session was cancelled successfully.',
+      })
       return true
     } catch (requestError) {
       const responseMessage = (requestError as { response?: { data?: { message?: string } } })?.response?.data?.message
-      setError(responseMessage || 'Unable to cancel this session.')
+      const errorMessage = responseMessage || 'Unable to cancel this session.'
+      setError(errorMessage)
+      toast.error({ title: 'Unable to cancel session', description: errorMessage })
       return false
     } finally {
       setIsCancelling(false)

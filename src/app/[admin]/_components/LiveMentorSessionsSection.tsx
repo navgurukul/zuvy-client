@@ -55,14 +55,16 @@ type Props = {
   stale: boolean
   onRefresh: () => Promise<unknown> | void
   joiningBookingId: number | null
-  onJoin: (bookingId: number) => void
+  /** Left out for view-only users (Ops): no Join button */
+  onJoin?: (bookingId: number) => void
   /**
    * A card's Details or Cancel is loading the full session ("Opening…" on that one
    * button). Only for clicks on these cards: the page's table has its own.
    */
   opening: LiveSessionOpening | null
   onDetails: (session: LiveMentorSession) => void
-  onCancel: (session: LiveMentorSession) => void
+  /** Left out for view-only users (Ops): no Cancel button */
+  onCancel?: (session: LiveMentorSession) => void
   /** Shown after the counts in the header, e.g. a filter chip */
   headerExtra?: ReactNode
   /** Empty state text (default: "No sessions are live right now") */
@@ -237,14 +239,16 @@ export function LiveMentorSessionsSection({
 
                     {/* Actions */}
                     <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                      <Button
-                        size="sm"
-                        disabled={!session.meetingLink || joiningBookingId === session.bookingId}
-                        className="h-6 bg-[#28622f] px-2.5 text-[11px] font-medium hover:bg-[#204f26]"
-                        onClick={() => onJoin(session.bookingId)}
-                      >
-                        {joiningBookingId === session.bookingId ? 'Joining…' : 'Join session'}
-                      </Button>
+                      {onJoin && (
+                        <Button
+                          size="sm"
+                          disabled={!session.meetingLink || joiningBookingId === session.bookingId}
+                          className="h-6 bg-[#28622f] px-2.5 text-[11px] font-medium hover:bg-[#204f26]"
+                          onClick={() => onJoin(session.bookingId)}
+                        >
+                          {joiningBookingId === session.bookingId ? 'Joining…' : 'Join session'}
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="outline"
@@ -264,7 +268,7 @@ export function LiveMentorSessionsSection({
                           <Mail className="mr-1 h-3 w-3" />{copiedEmailKey === `${session.bookingId}:student` ? 'Copied!' : 'Copy Student email'}
                         </Button>
                       )}
-                      {canCancel && (
+                      {canCancel && onCancel && (
                         <Button
                           size="sm"
                           variant="outline"

@@ -86,6 +86,9 @@ export default function MentorshipPage() {
   const currentRole = pathname.split('/')[1]?.toLowerCase()
   const isAdminRoute = currentRole === 'admin'
   const isOpsRoute = currentRole === 'ops' || user?.rolesList?.[0]?.toLowerCase() === 'ops'
+  // Ops see a course's mentorship (when View Mentorship is on) but can't act on it: joining
+  // and cancelling are Admin / Super Admin only on the server, so no Join or Cancel buttons
+  const canManageSessions = !isOpsRoute
   const { courses, loading: coursesLoading } = useBootcamps({ limit: 1000, searchTerm: '', offset: 0 })
   const course = courses.find((item) => String(item.id) === String(courseId))
   // Every role filters on the server, scoped to this course (bootcampId): the
@@ -202,10 +205,10 @@ export default function MentorshipPage() {
   }, [clearDetails, pathname, router, searchParams])
   const resetBookingsPage = () => {
     setOffset(0)
-    if (searchParams.get('page') === '1') return
+    if (!searchParams.has('page')) return
     const params = new URLSearchParams(searchParams.toString())
-    params.set('page', '1')
-    router.replace(`${pathname}?${params.toString()}`, { scroll: false })
+    params.delete('page')
+    router.replace(params.size ? `${pathname}?${params.toString()}` : pathname, { scroll: false })
   }
   useEffect(() => {
     setSelectedBatchId('')
@@ -321,10 +324,10 @@ export default function MentorshipPage() {
         stale={liveStaleFinal}
         onRefresh={refetchLive}
         joiningBookingId={joiningBookingId}
-        onJoin={(bookingId) => void joinSession(bookingId)}
+        onJoin={canManageSessions ? (bookingId) => void joinSession(bookingId) : undefined}
         opening={liveOpening}
         onDetails={(session) => void openLiveSessionDetails(session.bookingId)}
-        onCancel={(session) => void openLiveCancel(session)}
+        onCancel={canManageSessions ? (session) => void openLiveCancel(session) : undefined}
       />
 
       <MentorshipBookingsTable
@@ -353,7 +356,7 @@ export default function MentorshipPage() {
         recordingsOnly={recordingsOnly}
         onRecordingsOnlyChange={setRecordingsOnly}
         onView={openBookingDetails}
-        onCancel={(booking) => setSessionToCancel(cancelDetailsFor(booking))}
+        onCancel={canManageSessions ? (booking) => setSessionToCancel(cancelDetailsFor(booking)) : undefined}
         loading={sessionsLoading || coursesLoading}
         error={sessionsError}
       />
@@ -370,10 +373,10 @@ export default function MentorshipPage() {
         timeline={panelTimeline}
         open={Boolean(sessionToView)}
         onOpenChange={(open) => { if (!open) closeSessionDetails() }}
-        onCancel={(booking) => {
+        onCancel={canManageSessions ? (booking) => {
           setSessionToCancel(cancelDetailsFor(booking))
           closeSessionDetails()
-        }}
+        } : undefined}
       />
     </main>
   )

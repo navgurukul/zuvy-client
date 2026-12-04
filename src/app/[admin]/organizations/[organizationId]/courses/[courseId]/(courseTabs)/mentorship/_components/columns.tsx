@@ -36,7 +36,7 @@ export type MentorshipBooking = {
 export function toMentorshipBooking(session: OrganizationMentorSession): MentorshipBooking {
   const slotStart = new Date(session.slotStart)
   const slotEnd = new Date(session.slotEnd)
-  const date = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' }).format(slotStart)
+  const date = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(slotStart)
   const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
   const state = `${session.lifecycleState} ${session.status}`.toUpperCase()
   const status: MentorshipBooking['status'] = state.includes('COMPLET') ? 'Completed' : state.includes('MISSED') || state.includes('NO_SHOW') ? 'Missed' : state.includes('CANCEL') ? 'Cancelled' : state.includes('PROGRESS') || state.includes('LIVE') ? 'In progress' : 'Upcoming'
@@ -100,7 +100,8 @@ function Rating({ label, value }: { label: string; value: number | null }) {
 const chipClass = 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-[3px] text-xs font-semibold'
 const actionButtonClass = 'h-8 border-[#ebe6e0] bg-white px-2.5 text-[13px] font-medium dark:border-border dark:bg-card'
 
-export function createMentorshipColumns(onView: (booking: MentorshipBooking) => void, onCancel: (booking: MentorshipBooking) => void): ColumnDef<MentorshipBooking>[] {
+/** onCancel left out = view-only (Ops): no Cancel button */
+export function createMentorshipColumns(onView: (booking: MentorshipBooking) => void, onCancel?: (booking: MentorshipBooking) => void): ColumnDef<MentorshipBooking>[] {
   return [
     {
       accessorKey: 'date',
@@ -167,11 +168,11 @@ export function createMentorshipColumns(onView: (booking: MentorshipBooking) => 
       id: 'actions',
       header: '',
       cell: ({ row }) => {
-        const canCancel = String(row.original.status).toLowerCase() === 'upcoming'
+        const canCancel = Boolean(onCancel) && String(row.original.status).toLowerCase() === 'upcoming'
         return (
           <div className="flex items-center gap-1.5">
             <Button type="button" variant="outline" size="sm" onClick={() => onView(row.original)} className={actionButtonClass}>View</Button>
-            {canCancel && <Button type="button" variant="outline" size="sm" onClick={() => onCancel(row.original)} className={`${actionButtonClass} border-red-300 text-[#b12020] hover:text-[#b12020] dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/50`}>Cancel</Button>}
+            {canCancel && <Button type="button" variant="outline" size="sm" onClick={() => onCancel?.(row.original)} className={`${actionButtonClass} border-red-300 text-[#b12020] hover:text-[#b12020] dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/50`}>Cancel</Button>}
           </div>
         )
       },

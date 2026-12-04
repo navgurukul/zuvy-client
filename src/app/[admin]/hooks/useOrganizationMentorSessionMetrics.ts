@@ -9,6 +9,7 @@ export interface OrganizationMentorSessionMetrics {
   completedSessions: number
   cancelledSessions: number
   scheduledSessions: number
+  noShowSessions: number
   studentNoShows: number
   mentorNoShows: number
   averageMentorRating: number | null
@@ -57,6 +58,7 @@ export function useOrganizationMentorSessionMetrics(
               completedSessions: 0,
               cancelledSessions: 0,
               scheduledSessions: 0,
+              noShowSessions: 0,
               studentNoShows: 0,
               mentorNoShows: 0,
               averageMentorRating: null,

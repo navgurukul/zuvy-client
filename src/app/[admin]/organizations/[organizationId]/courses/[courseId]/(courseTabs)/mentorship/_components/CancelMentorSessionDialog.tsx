@@ -20,6 +20,42 @@ const ASKED_BY_LABEL: Record<AskedBy, string> = {
     ops: 'Ops',
 }
 
+const HOUR_MS = 60 * 60 * 1000
+const MINUTE_MS = 60 * 1000
+const DAY_HOURS = 24
+const MONTH_DAYS = 30
+
+/** Time left before the session, e.g. "45 minutes", "2 hours", "3 days, 4 hours"; null once it has started */
+function formatTimeUntilSession(startTime: number, now = Date.now()): string | null {
+    const remainingMs = startTime - now
+    if (remainingMs <= 0) return null
+
+    const totalHours = remainingMs / HOUR_MS
+    const unit = (value: number, name: string) =>
+        `${value} ${name}${value === 1 ? '' : 's'}`
+
+    if (remainingMs < HOUR_MS) {
+        return unit(Math.ceil(remainingMs / MINUTE_MS), 'minute')
+    }
+
+    if (totalHours < DAY_HOURS) {
+        return unit(Math.ceil(totalHours), 'hour')
+    }
+
+    const wholeHours = Math.floor(totalHours)
+    if (totalHours > MONTH_DAYS * DAY_HOURS) {
+        const totalDays = Math.floor(wholeHours / DAY_HOURS)
+        const months = Math.floor(totalDays / MONTH_DAYS)
+        const days = totalDays % MONTH_DAYS
+        const hours = wholeHours % DAY_HOURS
+        return `${unit(months, 'month')}, ${unit(days, 'day')}, ${unit(hours, 'hour')}`
+    }
+
+    const days = Math.floor(wholeHours / DAY_HOURS)
+    const hours = wholeHours % DAY_HOURS
+    return `${unit(days, 'day')}, ${unit(hours, 'hour')}`
+}
+
 export type CancelSessionDetails = {
     bookingId: number
     mentor: string
@@ -77,15 +113,7 @@ export function CancelMentorSessionDialog({
         month: 'short',
     }).format(start)
     const timeLabel = `${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(start)}–${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(end)}`
-    // "45 min" under an hour, else "2 hours"; null once it has started
-    const minutesUntilSession = Math.ceil((start.getTime() - Date.now()) / 60_000)
-    const hoursUntilSession = Math.ceil(minutesUntilSession / 60)
-    const timeUntilSession =
-        minutesUntilSession <= 0
-            ? null
-            : minutesUntilSession < 60
-              ? `${minutesUntilSession} min`
-              : `${hoursUntilSession} hour${hoursUntilSession === 1 ? '' : 's'}`
+    const timeUntilSession = formatTimeUntilSession(start.getTime())
     const creditsAfterCancellation = Math.min(
         session.creditsAssigned ?? 0,
         (session.creditsLeft ?? 0) + 1
@@ -116,9 +144,7 @@ export function CancelMentorSessionDialog({
                 <div className="mb-2 text-end font-semibold text-muted-foreground">
                     <span className="rounded-full bg-warning/15 px-2 py-1 normal-case tracking-normal text-warning-dark">
                         ●{' '}
-                        {timeUntilSession
-                            ? `In ${timeUntilSession}`
-                            : 'Session started'}
+                        {timeUntilSession ? `In ${timeUntilSession}` : 'Session started'}
                     </span>
                 </div>
                 <DialogTitle className="text-base text-start font-semibold">
