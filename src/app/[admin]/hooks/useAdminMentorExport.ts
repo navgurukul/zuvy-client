@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '@/utils/axios.config'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -17,40 +17,17 @@ export interface ExportFilters {
   mentorId: number | null
   batchId: number | null
   status: string | null
-  from: string
-  to: string
+  /** YYYY-MM-DD (IST); null for all time */
+  from: string | null
+  to: string | null
 }
 
-export interface ExportSession {
+/** One row of the file; times are IST strings, ready to write out. Keyed by ExportColumn.key */
+export type ExportSession = Record<string, string | number | null | undefined> & {
   bookingId: number
-  course: string
-  batch: string | null
-  mentorName: string
-  mentorEmail: string
-  studentName: string
-  studentEmail: string
-  creditsUsed: number
-  creditsLeft: number
-  sessionDate: string
-  start: string
-  end: string
-  status: string
-  joinStatus: string | null
-  mentorJoinedAt: string | null
-  studentJoinedAt: string | null
-  bookedAt: string | null
-  cancelledBy: string | null
-  cancellationAskedBy: string | null
-  cancellationCategory: string | null
-  cancellationReason: string | null
-  mentorRating: number | null
-  studentRating: number | null
-  mentorFeedback: string | null
-  studentFeedback: string | null
-  recordingUrl: string | null
 }
 
-interface ExportResponse {
+export interface AdminMentorExportData {
   count: number
   fileName: string
   filters: ExportFilters
@@ -60,71 +37,106 @@ interface ExportResponse {
 
 // ─── Params ───────────────────────────────────────────────────────────────────
 
-export interface UseAdminMentorExportParams {
+export interface AdminMentorExportParams {
   orgId: string | number
   bootcampId?: number
   mentorId?: number
   batchId?: number
   status?: string
+  /** 'all' = every session, no date bound (from/to are ignored) */
+  range?: 'all'
   from?: string    // YYYY-MM-DD in IST
   to?: string      // YYYY-MM-DD in IST
 }
 
+// ─── CSV ──────────────────────────────────────────────────────────────────────
+
+/** "admin" is how the server records an Ops cancellation */
+const WHO_LABEL: Record<string, string> = { admin: 'Ops', ops: 'Ops', mentor: 'Mentor', student: 'Student' }
+const WHO_COLUMNS = new Set(['cancelledBy', 'cancellationAskedBy'])
+
+/** A cell as text, as it appears in the file (and the preview) */
+export function exportCellText(row: ExportSession, key: string): string {
+  const value = row[key]
+  if (value === null || value === undefined) return ''
+  const text = String(value)
+  return WHO_COLUMNS.has(key) ? WHO_LABEL[text.toLowerCase()] ?? text : text
+}
+
+/** Saves the loaded export as a CSV, in the server's column order and with its file name */
+export function saveAdminMentorExportCsv(data: AdminMentorExportData) {
+  const escape = (value: string) => `"${value.replace(/"/g, '""')}"`
+  const header = data.columns.map((column) => escape(column.label)).join(',')
+  const rows = data.sessions.map((row) =>
+    data.columns.map((column) => escape(exportCellText(row, column.key))).join(','),
+  )
+  // The BOM makes Excel read the file as UTF-8 (names with accents, ₹, …)
+  const blob = new Blob([`﻿${[header, ...rows].join('\r\n')}`], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = data.fileName || 'mentorship-sessions.csv'
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
-export function useAdminMentorExport() {
-  const [exporting, setExporting] = useState(false)
-  const [error, setError]         = useState<string | null>(null)
+/**
+ * Every session matching the filters (GET /admin/mentor-sessions/export: not paged),
+ * loaded once so the page can preview the first rows, show the real row count and
+ * save exactly that data. Pass null to skip loading.
+ */
+export function useAdminMentorExport(params: AdminMentorExportParams | null) {
+  const [data, setData] = useState<AdminMentorExportData | null>(null)
+  const [loading, setLoading] = useState(Boolean(params?.orgId))
+  const [error, setError] = useState<string | null>(null)
+  const latestRequestRef = useRef(0)
 
-  /**
-   * Fetches all matching sessions from the API and triggers a browser CSV download.
-   * Uses the filename and column order returned by the server.
-   */
-  const downloadCsv = useCallback(async (params: UseAdminMentorExportParams): Promise<boolean> => {
-    if (!params.orgId) return false
+  const { orgId, bootcampId, mentorId, batchId, status, range, from, to } = params ?? {}
 
-    setExporting(true)
-    setError(null)
-
-    try {
-      const q: Record<string, unknown> = { orgId: params.orgId }
-      if (params.bootcampId) q.bootcampId = params.bootcampId
-      if (params.mentorId)   q.mentorId   = params.mentorId
-      if (params.batchId)    q.batchId    = params.batchId
-      if (params.status)     q.status     = params.status
-      if (params.from)       q.from       = params.from
-      if (params.to)         q.to         = params.to
-
-      const res = await api.get<ExportResponse>('/admin/mentor-sessions/export', { params: q })
-      const { fileName, columns, sessions } = res.data
-
-      // Build CSV from server-ordered columns so the spreadsheet always matches
-      const escape = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""')}"`
-
-      const header = columns.map((c) => escape(c.label)).join(',')
-      const rows = sessions.map((row) => {
-        const values = new Map(Object.entries(row))
-        return columns.map((column) => escape(values.get(column.key))).join(',')
-      })
-
-      const csv  = [header, ...rows].join('\r\n')
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
-      const url  = URL.createObjectURL(blob)
-
-      const link      = document.createElement('a')
-      link.href       = url
-      link.download   = fileName   // server provides the exact filename
-      link.click()
-      URL.revokeObjectURL(url)
-      return true
-    } catch (err: any) {
-      const msg = err?.response?.data?.message
-      setError(Array.isArray(msg) ? msg.join(', ') : (msg || 'Failed to export sessions.'))
-      return false
-    } finally {
-      setExporting(false)
+  const load = useCallback(async () => {
+    const request = ++latestRequestRef.current
+    if (!orgId) {
+      setData(null)
+      setLoading(false)
+      return
     }
-  }, [])
 
-  return { downloadCsv, exporting, error }
+    setLoading(true)
+    setError(null)
+    try {
+      const query: Record<string, unknown> = { orgId }
+      if (bootcampId) query.bootcampId = bootcampId
+      if (mentorId) query.mentorId = mentorId
+      if (batchId) query.batchId = batchId
+      if (status) query.status = status
+      if (range === 'all') query.range = 'all'
+      else {
+        if (from) query.from = from
+        if (to) query.to = to
+      }
+
+      const res = await api.get<AdminMentorExportData>('/admin/mentor-sessions/export', { params: query })
+      if (request !== latestRequestRef.current) return
+      const payload = res.data
+      setData({
+        ...payload,
+        columns: Array.isArray(payload?.columns) ? payload.columns : [],
+        sessions: Array.isArray(payload?.sessions) ? payload.sessions : [],
+        count: payload?.count ?? payload?.sessions?.length ?? 0,
+      })
+    } catch (err) {
+      if (request !== latestRequestRef.current) return
+      const message = (err as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message
+      setError(Array.isArray(message) ? message.join(', ') : message || 'Unable to load the sessions to export.')
+      setData(null)
+    } finally {
+      if (request === latestRequestRef.current) setLoading(false)
+    }
+  }, [orgId, bootcampId, mentorId, batchId, status, range, from, to])
+
+  useEffect(() => { void load() }, [load])
+
+  return { data, loading, error, reload: load }
 }

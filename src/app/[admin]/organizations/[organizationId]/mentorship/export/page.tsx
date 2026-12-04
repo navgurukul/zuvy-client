@@ -1,74 +1,51 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useParams, usePathname, useSearchParams } from 'next/navigation'
 import { ChevronLeft, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useOrganizationMentorSessions } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
-import { useAdminMentorExport } from '@/app/[admin]/hooks/useAdminMentorExport'
+import {
+  exportCellText,
+  saveAdminMentorExportCsv,
+  useAdminMentorExport,
+} from '@/app/[admin]/hooks/useAdminMentorExport'
 import { DownloadCsvDialog } from '@/app/[admin]/_components/DownloadCsvDialog'
-import { getMentorSessionAttendanceLabel } from '@/utils/mentorSessionAttendance'
 
-function fmtDate(iso: string) {
-  if (!iso) return ''
-  return new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  }).format(new Date(iso))
+/*
+ * Org-level Download CSV page, opened from the org Mentorship page with its filters:
+ *   ?bootcampId=&course=   one course (course is its name, for labels); none = all courses
+ *   ?range=all             all time, or ?from=&to= (YYYY-MM-DD in IST, inclusive)
+ * It loads every matching session once (the export is not paged), previews the first
+ * rows, shows the real row count, and the dialog saves exactly that data.
+ */
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+const PREVIEW_ROWS = 5
+/** Columns shown in the preview; the rest are listed under it */
+const PREVIEW_COLUMNS = 19
+
+/** "4 Dec 2026" for a YYYY-MM-DD day */
+function fmtDay(day: string) {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+    .format(new Date(Date.UTC(y, m - 1, d)))
 }
 
-/** YYYY-MM-DD in local time (toISOString() would give the UTC day, a day early for late-night IST times) */
-function fmtIsoDay(iso: string) {
-  const date = iso ? new Date(iso) : null
-  if (!date || Number.isNaN(date.getTime())) return ''
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+function todayIST() {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
 }
 
-function fmtTime(iso: string) {
-  if (!iso) return ''
-  return new Intl.DateTimeFormat(undefined, {
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(new Date(iso))
-}
-
-const getStatus = (lifecycleState: string, status: string) => {
-  const state = `${lifecycleState} ${status}`.toUpperCase()
-  if (state.includes('COMPLET')) return 'Completed'
-  if (state.includes('MISSED') || state.includes('NO_SHOW')) return 'Missed'
-  if (state.includes('CANCEL')) return 'Cancelled'
-  if (state.includes('PROGRESS') || state.includes('LIVE')) return 'In progress'
-  return 'Upcoming'
-}
-
-const statusStyle: Record<string, string> = {
-  Completed: 'bg-emerald-50 text-emerald-700',
-  Missed: 'bg-slate-100 text-slate-600',
-  Cancelled: 'bg-slate-100 text-slate-600',
-  Upcoming: 'bg-blue-50 text-blue-700',
-  'In progress': 'bg-emerald-50 text-emerald-700',
-}
-
-const TABLE_HEADERS = [
-  'Booking ID',
-  'Course',
-  'Batch',
-  'Mentor name',
-  'Mentor email',
-  'Student name',
-  'Student email',
-  'Credits used',
-  'Credits left',
-  'Session date',
-  'Start',
-  'End',
-  'Status',
-  'Join status',
-]
+/*
+ * Same look as the course Download CSV page: a spreadsheet-style grid (grid lines, grey
+ * header and row numbers, 12px text) that scrolls sideways inside its frame. Every
+ * text element sets its size: globals.css gives p/span/div 16px.
+ */
+const MUTED = 'text-[#506259] dark:text-muted-foreground'
+const GRID_CELL = 'whitespace-nowrap border border-[#e2ded8] px-2 py-1.5 text-left text-xs dark:border-border'
+const GRID_HEAD = `${GRID_CELL} bg-[#f3f4f6] font-semibold text-foreground dark:bg-muted`
+const ROW_NUMBER = `${GRID_CELL} w-8 bg-[#f3f4f6] text-center ${MUTED} dark:bg-muted`
 
 export default function OrgMentorshipExportPage() {
   const { organizationId } = useParams<{ organizationId: string }>()
@@ -76,207 +53,165 @@ export default function OrgMentorshipExportPage() {
   const searchParams = useSearchParams()
   const [dialogOpen, setDialogOpen] = useState(false)
 
-  const dateFrom = searchParams.get('from') ?? ''
-  const dateTo = searchParams.get('to') ?? ''
-  // ?bootcampId= scopes to one course (?course= is its name, for the label only)
-  const bootcampId = Number(searchParams.get('bootcampId')) || undefined
-  const selectedCourse = searchParams.get('course') ?? 'All courses'
-
   const mentorshipHref = pathname.replace(/\/export$/, '')
 
-  // Preview: the first 5 matching rows, filtered on the server (it caps limit at 100).
-  // `total` is the number of rows the export will have.
-  const { sessions: previewSessions, total, loading } = useOrganizationMentorSessions(
-    organizationId,
-    5,
-    0,
-    { bootcampId, from: dateFrom || undefined, to: dateTo || undefined },
-  )
+  // Filters from the org Mentorship page (default: today, all courses, like that page)
+  const bootcampId = Number(searchParams.get('bootcampId')) || undefined
+  const courseParam = searchParams.get('course')
+  const allTime = searchParams.get('range') === 'all'
+  const fromParam = searchParams.get('from') ?? ''
+  const toParam = searchParams.get('to') ?? ''
+  const today = todayIST()
+  const from = DAY.test(fromParam) ? fromParam : DAY.test(toParam) ? toParam : today
+  const to = DAY.test(toParam) ? toParam : from
 
-  // The download is the server's own export (all rows, server-ordered columns)
-  const { downloadCsv, exporting: downloading, error } = useAdminMentorExport()
+  const params = useMemo(() => ({
+    orgId: organizationId,
+    bootcampId,
+    ...(allTime ? { range: 'all' as const } : { from, to }),
+  }), [organizationId, bootcampId, allTime, from, to])
 
-  const dateRangeLabel =
-    dateFrom && dateTo ? `${fmtDate(dateFrom)} – ${fmtDate(dateTo)}` : undefined
+  const { data, loading, error, reload } = useAdminMentorExport(params)
 
-  const filterChips = [
-    selectedCourse !== 'All courses' ? selectedCourse : 'All courses',
-  ]
+  const courseName = data?.filters.courseName ?? courseParam ?? (bootcampId ? undefined : 'All courses')
+  const dateLabel = allTime ? 'All time' : from === to ? fmtDay(from) : `${fmtDay(from)} – ${fmtDay(to)}`
+  const filterChips = ['All mentors', 'All batches', 'All statuses']
 
-  const filename = `mentorship-${organizationId}${dateFrom ? `_${dateFrom.slice(0, 10)}` : ''}${dateTo ? `_${dateTo.slice(0, 10)}` : ''}`
-
-  const handleDownload = async () => {
-    const saved = await downloadCsv({
-      orgId: organizationId,
-      bootcampId,
-      // The export endpoint takes YYYY-MM-DD days
-      from: fmtIsoDay(dateFrom) || undefined,
-      to: fmtIsoDay(dateTo) || undefined,
-    })
-    // Close only when the file was saved; on failure the dialog shows the error
-    if (saved) setDialogOpen(false)
-  }
+  const columns = data?.columns ?? []
+  const previewColumns = columns.slice(0, PREVIEW_COLUMNS)
+  const moreColumns = columns.slice(PREVIEW_COLUMNS)
+  const previewRows = data?.sessions.slice(0, PREVIEW_ROWS) ?? []
+  const count = data?.count ?? 0
 
   return (
-    <main className="min-h-full px-4 py-6 text-left sm:px-6 lg:px-8">
-      <div className="space-y-5">
+    <main className="min-h-full bg-[#fbfaf8] px-4 py-6 text-left text-foreground dark:bg-background sm:px-6 lg:px-8">
+      <div className="mx-auto flex w-full min-w-0 max-w-[1500px] flex-col gap-5">
 
-      {/* Back link */}
-      <Link
-        href={mentorshipHref}
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ChevronLeft className="h-4 w-4" />
-        Back to Mentorship
-      </Link>
-
-      {/* Heading row: title+filters left, button right */}
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold leading-tight text-foreground">
-            Mentorship
-          </h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Filters: {dateRangeLabel ?? 'All time'} · {filterChips.join(' · ')}
-          </p>
-        </div>
-        <Button
-          size="sm"
-          onClick={() => setDialogOpen(true)}
-          className="mt-1 shrink-0 bg-[#28622f] text-white hover:bg-[#204f26]"
+        {/* Back link */}
+        <Link
+          href={mentorshipHref}
+          className="inline-flex w-fit items-center gap-1 text-sm font-medium text-foreground hover:text-[#2b5e2b]"
         >
-          <Download className="mr-2 h-4 w-4" />
-          Download CSV
-        </Button>
-      </div>
+          <ChevronLeft className="h-4 w-4" />
+          Back to Mentorship
+        </Link>
 
-      {/* Preview table section */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-foreground">
-            How the file opens in Google Sheets
-          </h2>
-          {!loading && total != null && total > 0 && (
-            <p className="text-xs text-muted-foreground">
-              File → Import → Upload, or drag the CSV into Drive. Sample rows.
+        {/* Heading: title and filters left, Download CSV right */}
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="font-heading text-[22px] font-bold leading-tight text-foreground">
+              Mentorship{courseName ? ` · ${courseName}` : ''}
+            </h1>
+            <p className={`mt-1 text-sm ${MUTED}`}>
+              Filters: {dateLabel} · {filterChips.join(' · ')}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setDialogOpen(true)}
+            disabled={loading || !data}
+            className="h-10 shrink-0 gap-2 border-[#ebe6e0] bg-white px-3.5 text-sm font-medium text-foreground hover:bg-[#edf8ef] dark:border-border dark:bg-card"
+          >
+            <Download className="h-4 w-4" />
+            Download CSV
+          </Button>
+        </div>
+
+        {/* Preview: how the file opens in Google Sheets */}
+        <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-[#ebe6e0] bg-white p-5 dark:border-border dark:bg-card">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-heading text-[17px] font-bold text-foreground">
+              How the file opens in Google Sheets
+            </h2>
+            <span className={`text-[13px] ${MUTED}`}>
+              {loading
+                ? 'Loading sessions…'
+                : data
+                  ? `File → Import → Upload, or drag the CSV into Drive. First ${Math.min(PREVIEW_ROWS, count)} of ${count} row${count === 1 ? '' : 's'}.`
+                  : ''}
+            </span>
+          </div>
+
+          {error ? (
+            <div className="flex flex-wrap items-center gap-3 rounded-md border border-[#e2ded8] px-4 py-6 dark:border-border">
+              <p role="alert" className="text-sm text-destructive">{error}</p>
+              <Button type="button" variant="outline" onClick={() => void reload()} className="h-9 px-3 text-sm">
+                Try again
+              </Button>
+            </div>
+          ) : (
+            /* Wider than the page: scrolls sideways inside this frame */
+            <div className="w-full min-w-0 max-w-full overflow-x-auto rounded-md border border-[#e2ded8] [scrollbar-width:thin] dark:border-border">
+              <table className="min-w-[1560px] border-collapse">
+                <thead>
+                  <tr>
+                    <th className={ROW_NUMBER} aria-label="Row" />
+                    {loading
+                      ? Array.from({ length: PREVIEW_COLUMNS }).map((_, i) => (
+                          <th key={i} className={GRID_HEAD}><Skeleton className="h-3 w-20" /></th>
+                        ))
+                      : previewColumns.map((column) => (
+                          <th key={column.key} className={GRID_HEAD}>{column.label}</th>
+                        ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading
+                    ? Array.from({ length: PREVIEW_ROWS }).map((_, i) => (
+                        <tr key={i}>
+                          <td className={ROW_NUMBER}>{i + 2}</td>
+                          {Array.from({ length: PREVIEW_COLUMNS }).map((__, column) => (
+                            <td key={column} className={GRID_CELL}><Skeleton className="h-3 w-16" /></td>
+                          ))}
+                        </tr>
+                      ))
+                    : previewRows.map((row, index) => (
+                        <tr key={row.bookingId}>
+                          {/* Row 1 is the header row in Sheets, so data starts at 2 */}
+                          <td className={ROW_NUMBER}>{index + 2}</td>
+                          {previewColumns.map((column) => (
+                            <td key={column.key} className={`${GRID_CELL} text-foreground`}>
+                              {exportCellText(row, column.key) || '—'}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                </tbody>
+              </table>
+              {!loading && data && previewRows.length === 0 && (
+                <p className={`px-4 py-6 text-center text-sm ${MUTED}`}>
+                  No sessions match the current filters.
+                </p>
+              )}
+            </div>
+          )}
+
+          {moreColumns.length > 0 && (
+            <p className={`text-[13px] leading-normal ${MUTED}`}>
+              Also included, to the right: {moreColumns.map((column) => column.label).join(', ')}.
+              Dates use YYYY-MM-DD and times HH:mm (24-hour) in IST, so Sheets can sort and filter them.
             </p>
           )}
-        </div>
+        </section>
 
-        <div className="overflow-x-auto rounded-lg border border-border bg-card">
-          <table className="w-full min-w-[1100px] text-left text-xs">
-            <thead className="border-b border-border bg-muted/50">
-              <tr>
-                {/* Row-number column */}
-                <th className="w-8 px-3 py-2.5 text-muted-foreground" />
-                {TABLE_HEADERS.map((h) => (
-                  <th
-                    key={h}
-                    className="whitespace-nowrap px-3 py-2.5 font-semibold text-foreground"
-                  >
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {loading
-                ? Array.from({ length: 5 }).map((_, i) => (
-                    <tr key={i} className="border-b border-border last:border-0">
-                      <td className="px-3 py-2.5 text-muted-foreground">{i + 2}</td>
-                      {TABLE_HEADERS.map((h) => (
-                        <td key={h} className="px-3 py-2.5">
-                          <Skeleton className="h-3.5 w-20" />
-                        </td>
-                      ))}
-                    </tr>
-                  ))
-                : previewSessions.map((session, index) => {
-                    const status = getStatus(session.lifecycleState, session.status)
-                    return (
-                      <tr
-                        key={session.bookingId}
-                        className="border-b border-border last:border-0"
-                      >
-                        <td className="px-3 py-2.5 text-muted-foreground">
-                          {index + 2}
-                        </td>
-                        <td className="px-3 py-2.5 font-mono">{session.bookingId}</td>
-                        <td className="max-w-[140px] truncate px-3 py-2.5">
-                          {session.courseName}
-                        </td>
-                        <td className="max-w-[120px] truncate px-3 py-2.5">
-                          {session.batchName ?? '—'}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2.5 font-medium">
-                          {session.mentor?.name ?? '—'}
-                        </td>
-                        <td className="max-w-[180px] truncate px-3 py-2.5 text-blue-600 underline underline-offset-2">
-                          {session.mentor?.email ?? '—'}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2.5 font-medium">
-                          {session.student?.name ?? '—'}
-                        </td>
-                        <td className="max-w-[180px] truncate px-3 py-2.5 text-blue-600 underline underline-offset-2">
-                          {session.student?.email ?? '—'}
-                        </td>
-                        <td className="px-3 py-2.5">{session.creditsUsed ?? '—'}</td>
-                        <td className="px-3 py-2.5">{session.creditsLeft ?? '—'}</td>
-                        <td className="whitespace-nowrap px-3 py-2.5">
-                          {fmtIsoDay(session.slotStart) || '—'}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2.5">
-                          {fmtTime(session.slotStart)}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2.5">
-                          {fmtTime(session.slotEnd)}
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${statusStyle[status] ?? ''}`}
-                          >
-                            {status}
-                          </span>
-                        </td>
-                        <td className="max-w-[120px] truncate px-3 py-2.5 text-muted-foreground">
-                          {getMentorSessionAttendanceLabel(session)}
-                        </td>
-                      </tr>
-                    )
-                  })}
-            </tbody>
-          </table>
-        </div>
-
-        {!loading && previewSessions.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            Also included, to the right: Booked at, Cancelled by, Cancel requested
-            by, Cancel reason, Cancellation note, Recording status, Mentor notes,
-            Areas to improve, Student feedback. Dates use YYYY-MM-DD HH:mm in the
-            org&apos;s time zone so Sheets can sort and filter them.
-          </p>
-        )}
-
-        {!loading && previewSessions.length === 0 && (
-          <p className="py-6 text-center text-sm text-muted-foreground">
-            No sessions match the current filters.
-          </p>
-        )}
-      </div>
-
-      {/* Download dialog */}
-      <DownloadCsvDialog
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        sessionCount={total ?? undefined}
-        loading={loading}
-        dateRangeLabel={dateRangeLabel ?? 'All time'}
-        filterChips={filterChips}
-        filename={filename}
-        downloading={downloading}
-        error={error}
-        onDownload={handleDownload}
-      />
+        {/* Download dialog: saves the data loaded above (every matching session) */}
+        <DownloadCsvDialog
+          open={dialogOpen}
+          onOpenChange={setDialogOpen}
+          courseName={courseName ?? undefined}
+          sessionCount={data ? count : undefined}
+          loading={loading}
+          dateRangeLabel={dateLabel}
+          filterChips={filterChips}
+          filename={data?.fileName.replace(/\.csv$/i, '')}
+          error={error}
+          onDownload={() => {
+            if (!data) return
+            saveAdminMentorExportCsv(data)
+            setDialogOpen(false)
+          }}
+        />
       </div>
     </main>
   )
