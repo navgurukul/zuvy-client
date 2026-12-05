@@ -33,6 +33,8 @@ const SelectionReadAloud = dynamic(
 )
 
 const LEGACY_STORAGE_KEY = 'zuvy-reading-display'
+// Coalesces rapid changes (e.g. clicking A+ several times) into a single POST
+const SAVE_DEBOUNCE_MS = 400
 
 const LINE_SPACINGS: LineSpacing[] = ['standard', 'roomy', 'extra']
 // Store value → API value (the API uses snake_case)
@@ -95,15 +97,14 @@ const toPayload = (s: StoreSettings): ReadingDisplaySettingsPayload => ({
  * The actual styling lives in globals.css.
  */
 const ReadingDisplayApplier = () => {
-    const { settings: serverSettings, refetchReadingDisplaySettings } = useReadingDisplaySettings()
+    // Fetched once per page load: this component lives in the student layout, which
+    // stays mounted across student route changes.
+    const { settings: serverSettings } = useReadingDisplaySettings()
     const { updateReadingDisplaySettings } = useUpdateReadingDisplaySettings()
 
     // JSON of the payload the server last confirmed; saving is off until the GET succeeds,
     // so defaults never overwrite the learner's saved settings.
     const lastSavedRef = useRef<string | null>(null)
-    // One POST at a time; changes made meanwhile wait here (latest wins)
-    const inFlightRef = useRef(false)
-    const queuedRef = useRef<ReadingDisplaySettingsPayload | null>(null)
 
     // Settings used to live in localStorage; drop the stale copy
     useEffect(() => {
@@ -114,47 +115,57 @@ const ReadingDisplayApplier = () => {
         }
     }, [])
 
-    // Server → store (initial load and the re-fetch after every save)
+    // Server → store (initial load only; after that the store is the source of truth)
     useEffect(() => {
         if (!serverSettings) return
-        // A newer local change is still being saved; applying this response would undo it
-        if (inFlightRef.current || queuedRef.current) return
         useReadingDisplayStore.getState().update(fromApi(serverSettings))
         lastSavedRef.current = JSON.stringify(toPayload(useReadingDisplayStore.getState()))
     }, [serverSettings])
 
-    // Store → server: save every change straight away, then re-fetch the latest from the GET
+    // Store → server: debounced, one POST at a time, latest state wins. A successful
+    // POST means the server holds exactly what we sent, so there is no re-fetch.
     useEffect(() => {
-        const save = async (payload: ReadingDisplaySettingsPayload) => {
-            inFlightRef.current = true
+        let timer: ReturnType<typeof setTimeout> | null = null
+        let pending: ReadingDisplaySettingsPayload | null = null
+        let inFlight = false
+
+        const flush = async () => {
+            timer = null
+            if (inFlight || !pending) return
+            const payload = pending
+            pending = null
+            const json = JSON.stringify(payload)
+            if (json === lastSavedRef.current) return
+
+            inFlight = true
             try {
                 await updateReadingDisplaySettings(payload)
-                lastSavedRef.current = JSON.stringify(payload)
+                lastSavedRef.current = json
             } catch {
                 // Already logged by the hook; the next change retries with the full state
             } finally {
-                inFlightRef.current = false
+                inFlight = false
             }
-
-            const next = queuedRef.current
-            queuedRef.current = null
-            if (next && JSON.stringify(next) !== lastSavedRef.current) {
-                save(next)
-            } else {
-                refetchReadingDisplaySettings()
-            }
+            // Changes made while that POST was in flight (unless a debounce is still pending)
+            if (pending && !timer) flush()
         }
 
-        return useReadingDisplayStore.subscribe((state) => {
+        const unsubscribe = useReadingDisplayStore.subscribe((state) => {
             if (lastSavedRef.current === null) return
-            const payload = toPayload(state)
-            if (inFlightRef.current) {
-                queuedRef.current = payload
-                return
-            }
-            if (JSON.stringify(payload) !== lastSavedRef.current) save(payload)
+            pending = toPayload(state)
+            if (timer) clearTimeout(timer)
+            timer = setTimeout(flush, SAVE_DEBOUNCE_MS)
         })
-    }, [updateReadingDisplaySettings, refetchReadingDisplaySettings])
+
+        return () => {
+            unsubscribe()
+            // Leaving the student area: don't drop a change still waiting on the debounce
+            if (timer) {
+                clearTimeout(timer)
+                flush()
+            }
+        }
+    }, [updateReadingDisplaySettings])
 
     const font = useReadingDisplayStore((s) => s.font)
     const textScale = useReadingDisplayStore((s) => s.textScale)

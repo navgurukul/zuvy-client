@@ -15,7 +15,9 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Loader2, Square, Volume2 } from 'lucide-react'
 import { useTextToSpeech } from 'speech-to-speech'
 import { cleanTextForTTS } from 'speech-to-speech/tts'
-import { ensurePiperReady } from './piperInit'
+import { cancelPiperDownload, ensurePiperReady, subscribePiperStatus } from './piperInit'
+// Side effect: shows toasts for voice download / saved-voice / failure (see the module)
+import './voiceSetupNotice'
 
 const VOICE_ID = 'en_US-hfc_female-medium'
 const TTS_CONFIG = { voiceId: VOICE_ID, autoPlay: true, enableWasmCache: true }
@@ -69,6 +71,8 @@ const SelectionReadAloud = () => {
     const [payload, setPayload] = useState<{ text: string; anchor: Anchor } | null>(null)
     const [preparing, setPreparing] = useState(false)
     const [browserSpeaking, setBrowserSpeaking] = useState(false)
+    // Download progress for the pill label (the toast can be dismissed; the pill can't)
+    const [downloadPct, setDownloadPct] = useState<number | null>(null)
     const abortRef = useRef<AbortController | null>(null)
 
     // NOTE: useTextToSpeech() returns a new object every render — only depend on its
@@ -79,21 +83,27 @@ const SelectionReadAloud = () => {
     const speaking = engine === 'piper' ? tts.isPlaying : browserSpeaking
     const busy = preparing || speaking
 
-    /* ---------- Load the Piper voice once the learner turns Read aloud on ---------- */
-    useEffect(() => {
-        let cancelled = false
-        ensurePiperReady(initialize, isReady, TTS_CONFIG).catch(
-            (err) => {
-                if (cancelled) return
-                console.warn('[read-aloud] Piper TTS unavailable, using browser voice', err)
-                setEngine('browser')
-            }
-        )
-        return () => {
-            cancelled = true
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [])
+    // The Piper voice (~63 MB) is NOT loaded when Read aloud is turned on — only on the
+    // first "Listen" click (see speak()). Turning the setting on just to try it costs nothing.
+
+    useEffect(
+        () =>
+            subscribePiperStatus((status) => {
+                if (status.phase === 'downloading') {
+                    setDownloadPct(
+                        status.total ? Math.min(100, Math.floor((status.loaded / status.total) * 100)) : null
+                    )
+                } else {
+                    setDownloadPct(null)
+                }
+                // The toast told the learner we're using the browser voice now — keep that
+                // true even if they had already pressed Stop (so no speak() catch ran)
+                if (status.phase === 'failed' || (status.phase === 'cancelled' && status.by === 'user')) {
+                    setEngine('browser')
+                }
+            }),
+        []
+    )
 
     /* ---------- Track the current selection ---------- */
     useEffect(() => {
@@ -109,7 +119,15 @@ const SelectionReadAloud = () => {
         const onKeyUp = (e: KeyboardEvent) => {
             if (e.shiftKey || e.key === 'Shift' || ((e.metaKey || e.ctrlKey) && e.key === 'a')) update(e)
         }
-        const onScroll = () => setPayload((p) => (p ? getSelectionPayload() : p))
+        // Re-anchor the pill at most once per frame while scrolling / resizing
+        let frame: number | null = null
+        const onScroll = () => {
+            if (frame !== null) return
+            frame = requestAnimationFrame(() => {
+                frame = null
+                setPayload((p) => (p ? getSelectionPayload() : p))
+            })
+        }
 
         document.addEventListener('mouseup', update)
         document.addEventListener('touchend', update)
@@ -124,6 +142,7 @@ const SelectionReadAloud = () => {
             document.removeEventListener('selectionchange', onSelectionChange)
             window.removeEventListener('scroll', onScroll, true)
             window.removeEventListener('resize', onScroll)
+            if (frame !== null) cancelAnimationFrame(frame)
         }
     }, [])
 
@@ -165,13 +184,19 @@ const SelectionReadAloud = () => {
             abortRef.current = controller
             setPreparing(true)
             try {
-                // Waits for the preload already in flight instead of starting a second download
+                // First Listen downloads + initialises the voice (cached in OPFS afterwards);
+                // later calls return at once, and concurrent calls share one download
+                // (progress, "already on this device" and failures are shown by voiceSetupNotice)
                 await ensurePiperReady(initialize, isReady, TTS_CONFIG)
+                // Learner pressed Stop while the voice was loading: keep it loaded, but stay silent
+                if (controller.signal.aborted) return
                 // Sentence-by-sentence so the first sentence starts playing quickly
                 await speakSentences(text, controller.signal)
             } catch (err) {
                 if (controller.signal.aborted) return
-                console.warn('[read-aloud] Piper failed, falling back to browser voice', err)
+                // Setup failed or the download was cancelled: use the browser voice for the
+                // rest of this visit, so we don't re-download (or re-fail) on every click
+                console.warn('[read-aloud] Piper unavailable, falling back to browser voice', err)
                 setEngine('browser')
                 speakWithBrowser(text)
             } finally {
@@ -181,10 +206,17 @@ const SelectionReadAloud = () => {
         [engine, initialize, isReady, speakSentences, speakWithBrowser, stop]
     )
 
-    // Stop any speech when the feature is turned off / component unmounts (only then)
+    // Feature turned off / leaving the student area (only then): stop speech first, so the
+    // cancelled download below can't fall back to speaking, then stop any voice download.
     const stopRef = useRef(stop)
     stopRef.current = stop
-    useEffect(() => () => stopRef.current(), [])
+    useEffect(
+        () => () => {
+            stopRef.current()
+            cancelPiperDownload('feature-off')
+        },
+        []
+    )
 
     /* ---------- UI ---------- */
     // Pill sits on the selection; while reading with no selection it docks bottom-right.
@@ -232,7 +264,9 @@ const SelectionReadAloud = () => {
                         {preparing && !speaking
                             ? tts.ready || engine === 'browser'
                                 ? 'Preparing…'
-                                : 'Loading voice…'
+                                : downloadPct !== null
+                                  ? `Downloading voice… ${downloadPct}%`
+                                  : 'Loading voice…'
                             : speaking
                               ? 'Stop'
                               : 'Listen'}

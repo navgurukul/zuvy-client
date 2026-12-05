@@ -155,6 +155,7 @@ const OptionButton = ({
     className,
     style,
     disabled,
+    onIntent,
 }: {
     selected: boolean
     onClick: () => void
@@ -162,12 +163,16 @@ const OptionButton = ({
     className?: string
     style?: React.CSSProperties
     disabled?: boolean
+    /** Called when the learner is about to pick this option (hover / keyboard focus) */
+    onIntent?: () => void
 }) => (
     <motion.button
         type="button"
         aria-pressed={selected}
         disabled={disabled}
         onClick={onClick}
+        onPointerEnter={onIntent}
+        onFocus={onIntent}
         whileTap={disabled ? undefined : { scale: 0.97 }}
         style={style}
         className={cn(
@@ -246,12 +251,6 @@ const ReadingDisplayPanel = () => {
     const { isDark, setTheme } = useThemeStore()
 
     useEffect(() => setMounted(true), [])
-
-    // Preload all reading fonts so each option previews in its own typeface
-    useEffect(() => {
-        if (!isPanelOpen) return
-        FONT_OPTIONS.forEach(ensureReadingFontLoaded)
-    }, [isPanelOpen])
 
     // Focus handling + Escape to close
     useEffect(() => {
@@ -418,6 +417,9 @@ const ReadingDisplayPanel = () => {
                                                     key={font}
                                                     selected={store.font === font}
                                                     onClick={() => update({ font })}
+                                                    // Fetch a font only when the learner shows interest in it,
+                                                    // so its button previews in that typeface (deduped per font)
+                                                    onIntent={() => ensureReadingFontLoaded(font)}
                                                     className="px-3 py-2.5 text-sm"
                                                     style={
                                                         READING_FONTS[font].family

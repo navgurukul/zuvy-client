@@ -16,9 +16,23 @@ const ReadingRuler = () => {
     const bottomTop = useTransform(y, (v) => v + RULER_HEIGHT / 2)
 
     useEffect(() => {
-        const onMove = (e: PointerEvent) => pointerY.set(e.clientY)
+        // pointermove can fire far more often than the screen refreshes; keep only the
+        // latest position and hand it to the spring at most once per frame
+        let latestY = 0
+        let frame: number | null = null
+        const onMove = (e: PointerEvent) => {
+            latestY = e.clientY
+            if (frame !== null) return
+            frame = requestAnimationFrame(() => {
+                frame = null
+                pointerY.set(latestY)
+            })
+        }
         window.addEventListener('pointermove', onMove, { passive: true })
-        return () => window.removeEventListener('pointermove', onMove)
+        return () => {
+            window.removeEventListener('pointermove', onMove)
+            if (frame !== null) cancelAnimationFrame(frame)
+        }
     }, [pointerY])
 
     return (
