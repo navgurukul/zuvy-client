@@ -1,5 +1,6 @@
-/* Import Fontshare Fonts for Zuvy Design System */
-@import url('https://api.fontshare.com/v2/css?f[]=switzer@100,300,400,401,500,600,700,800&f[]=plein@400,500,700,900&display=swap');
+/* Fontshare fonts (Switzer / Plein) are loaded via <link> in app/layout.tsx.
+   A CSS @import here ends up mid-file once bundled with other CSS, which the
+   browser ignores, so the fonts silently never loaded in dev. */
 
 @tailwind base;
 @tailwind components;
@@ -409,4 +410,65 @@
 .dark textarea,
 .dark select {
     color-scheme: dark;
+}
+
+/* ------------------------------------------------------------------ */
+/* Reading & display preferences (set by ReadingDisplayApplier)        */
+/* ------------------------------------------------------------------ */
+
+/* Font — keep code / editors in their monospace font */
+html[data-rd-font] body *:not(code):not(code *):not(pre):not(pre *):not(kbd):not(samp):not(.monaco-editor):not(.monaco-editor *) {
+    font-family: var(--rd-font-family) !important;
+}
+
+/* Text size — scales every rem-based size */
+html[data-rd-scale] {
+    font-size: calc(var(--rd-text-scale, 1) * 100%);
+}
+
+/* Line spacing */
+html[data-rd-line='roomy'] body *:not(pre):not(pre *):not(.monaco-editor *) {
+    line-height: 1.75 !important;
+}
+html[data-rd-line='extra'] body *:not(pre):not(pre *):not(.monaco-editor *) {
+    line-height: 2 !important;
+}
+
+/* Wider letter & word spacing (WCAG 1.4.12 values) */
+html[data-rd-wide] body *:not(code):not(code *):not(pre):not(pre *):not(.monaco-editor *) {
+    letter-spacing: 0.06em !important;
+    word-spacing: 0.16em !important;
+}
+
+/* Page colour — light mode only ("Dim" uses the dark theme) */
+html:not(.dark)[data-rd-page='cream'] {
+    --background: 40 60% 95%;
+    --background-secondary: 40 70% 98%;
+    --card: 40 70% 98%;
+    --card-light: 40 70% 98%;
+    --card-elevated: 40 65% 97%;
+}
+html:not(.dark)[data-rd-page='softBlue'] {
+    --background: 210 55% 95%;
+    --background-secondary: 210 60% 98.5%;
+    --card: 210 60% 98.5%;
+    --card-light: 210 60% 98.5%;
+    --card-elevated: 210 55% 97.5%;
+}
+html:not(.dark)[data-rd-page='softGreen'] {
+    --background: 125 30% 94%;
+    --background-secondary: 125 30% 98%;
+    --card: 125 30% 98%;
+    --card-light: 125 30% 98%;
+    --card-elevated: 125 28% 97%;
+}
+
+/* Reduce motion */
+html[data-rd-motion='reduce'] *,
+html[data-rd-motion='reduce'] *::before,
+html[data-rd-motion='reduce'] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
 }
