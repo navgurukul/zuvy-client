@@ -213,8 +213,7 @@ if (loading) {
   return (
     <div className="h-full bg-gradient-to-br from-background via-primary-light/5 to-accent-light/10 overflow-y-auto">
       <div className="max-w-4xl mx-auto p-6">
-        {/* Header — sticky so Submit stays reachable while scrolling */}
-        <div className="sticky top-0 z-10 mb-8 flex items-center justify-between gap-4 border-b bg-background/95 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+        <div className="mb-8 flex items-center justify-between gap-4 border-b py-3">
           <h5 className="font-bold font-body text-foreground ml-5">{chapterDetails.title}</h5>
           <div className="flex shrink-0 items-center gap-3">
             <Badge
@@ -228,30 +227,6 @@ if (loading) {
             >
               {isCompleted ? 'Completed' : 'Not Completed'}
             </Badge>
-            {!isCompleted && quizQuestions.length > 0 && (
-              <Button
-                onClick={handleSubmitClick}
-                disabled={
-                  isSubmitting || isCompleting ||
-                  Object.keys(selectedAnswers).length === 0
-                }
-                className={cn(
-                  "px-6 rounded-md font-semibold transition-all duration-200",
-                  isSubmitting || isCompleting
-                    ? "bg-muted text-muted-foreground cursor-not-allowed"
-                    : "bg-primary hover:bg-primary-dark text-primary-foreground"
-                )}
-              >
-                {isSubmitting || isCompleting ? (
-                  <div className="flex items-center space-x-2">
-                    <div className="w-4 h-4 border-2 border-muted-foreground border-t-transparent rounded-full animate-spin"></div>
-                    <span>Submitting...</span>
-                  </div>
-                ) : (
-                  <span>Submit Quiz</span>
-                )}
-              </Button>
-            )}
           </div>
         </div>
         
@@ -270,6 +245,32 @@ if (loading) {
           </div>
         ) : (
           <div className="">
+            {!isCompleted && (
+              <div className="sticky top-8 z-10 ml-auto -mb-10 w-fit">
+                <Button
+                  onClick={handleSubmitClick}
+                  disabled={
+                    isSubmitting || isCompleting ||
+                    Object.keys(selectedAnswers).length === 0
+                  }
+                  className={cn(
+                    "px-6 rounded-md font-semibold transition-all duration-200",
+                    isSubmitting || isCompleting
+                      ? "bg-muted text-muted-foreground cursor-not-allowed"
+                      : "bg-primary hover:bg-primary-dark text-primary-foreground"
+                  )}
+                >
+                  {isSubmitting || isCompleting ? (
+                    <div className="flex items-center space-x-2">
+                      <div className="w-4 h-4 border-2 border-muted-foreground border-t-transparent rounded-full animate-spin"></div>
+                      <span>Submitting...</span>
+                    </div>
+                  ) : (
+                    <span>Submit Quiz</span>
+                  )}
+                </Button>
+              </div>
+            )}
             {quizQuestions.map((q: Question, index: number) => {
               const questionStatus = getQuestionStatus(q);
               const chosenOption = getChosenOption(q);
