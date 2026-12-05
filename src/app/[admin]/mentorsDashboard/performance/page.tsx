@@ -46,7 +46,7 @@ export default function PerformanceMetrics() {
     error: completedSessionsError,
   } = useMyMentorSessions(true, "/instructor/mentor-sessions/my", "completed", "desc", "start")
 
-  const [feedbackFilter, setFeedbackFilter] = useState<"30days" | "3months" | "all">("30days")
+  const [feedbackFilter, setFeedbackFilter] = useState<"30days" | "3months" | "all">("all")
 
   // The period buttons drive both calls; metrics names the periods 30d / 3m
   const metricsFilter = feedbackFilter === "30days" ? "30d" : feedbackFilter === "3months" ? "3m" : "all"
@@ -109,9 +109,9 @@ export default function PerformanceMetrics() {
 
       <div className="flex flex-wrap items-center gap-3">
         {[
-          { value: "30days", label: "Last 30 days" },
-          { value: "3months", label: "Last 3 months" },
           { value: "all", label: "All time" },
+          { value: "3months", label: "Last 3 months" },
+          { value: "30days", label: "Last 30 days" },
         ].map((item) => (
           <Button
             key={item.value}
