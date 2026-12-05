@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '@/utils/axios.config'
 
 export interface OrganizationMentorSession {
@@ -10,6 +10,8 @@ export interface OrganizationMentorSession {
   mentor: { id: number; name: string; email: string }
   student: { id: number; name: string; email: string }
   slotStart: string
+  /** upcoming | action_needed | completed | missed | cancelled (the server's tab status) */
+  sessionStatus?: string | null
   slotEnd: string
   status: string
   lifecycleState: string
@@ -111,8 +113,12 @@ export function useOrganizationMentorSessions(
   const [error, setError] = useState<string | null>(null)
 
   const { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, to, search } = filters
+  // Filters can change while a request is in flight: only the latest request's
+  // response is applied, so an older, slower one can't overwrite the table
+  const latestRequestRef = useRef(0)
 
   const fetchSessions = useCallback(async () => {
+    const request = ++latestRequestRef.current
     if (!orgId) {
       setSessions([])
       setTotal(null)
@@ -130,16 +136,18 @@ export function useOrganizationMentorSessions(
           offset,
         },
       })
+      if (request !== latestRequestRef.current) return
       const rows = Array.isArray(response.data?.data) ? response.data.data : []
       setSessions(rows)
       setTotal(response.data.total ?? response.data.totalCount ?? null)
     } catch (requestError) {
+      if (request !== latestRequestRef.current) return
       const message = (requestError as { response?: { data?: { message?: string } } })?.response?.data?.message
       setError(message || 'Unable to load mentorship sessions.')
       setSessions([])
       setTotal(null)
     } finally {
-      setLoading(false)
+      if (request === latestRequestRef.current) setLoading(false)
     }
   }, [orgId, limit, offset, bootcampId, batchId, hasRecording, mentorId, lifecycleState, from, to, search])
 

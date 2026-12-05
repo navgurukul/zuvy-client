@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   exportCellText,
-  saveAdminMentorExportCsv,
+  downloadAdminMentorExportCsv,
+  EXPORT_PREVIEW_ROWS,
   useAdminMentorExport,
 } from '@/app/[admin]/hooks/useAdminMentorExport'
 import { DownloadCsvDialog } from '@/app/[admin]/_components/DownloadCsvDialog'
@@ -18,12 +19,12 @@ import { safeReturnTo } from '@/utils/returnTo'
  * Org-level Download CSV page, opened from the org Mentorship page with its filters:
  *   ?bootcampId=&course=   one course (course is its name, for labels); none = all courses
  *   ?range=all             all time, or ?from=&to= (YYYY-MM-DD in IST, inclusive)
- * It loads every matching session once (the export is not paged), previews the first
- * rows, shows the real row count, and the dialog saves exactly that data.
+ * It loads only the preview rows and the real row count; the dialog downloads the CSV
+ * the server writes (format=csv), so an all-time export never sits in the browser.
  */
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
-const PREVIEW_ROWS = 5
+const PREVIEW_ROWS = EXPORT_PREVIEW_ROWS
 /** Columns shown in the preview; the rest are listed under it */
 const PREVIEW_COLUMNS = 19
 
@@ -74,6 +75,8 @@ export default function OrgMentorshipExportPage() {
   }), [organizationId, bootcampId, allTime, from, to])
 
   const { data, loading, error, reload } = useAdminMentorExport(params)
+  const [downloading, setDownloading] = useState(false)
+  const [downloadError, setDownloadError] = useState<string | null>(null)
 
   const courseName = data?.filters.courseName ?? courseParam ?? (bootcampId ? undefined : 'All courses')
   const dateLabel = allTime ? 'All time' : from === to ? fmtDay(from) : `${fmtDay(from)} – ${fmtDay(to)}`
@@ -197,7 +200,7 @@ export default function OrgMentorshipExportPage() {
           )}
         </section>
 
-        {/* Download dialog: saves the data loaded above (every matching session) */}
+        {/* Download dialog: the server writes the file (every matching session) */}
         <DownloadCsvDialog
           open={dialogOpen}
           onOpenChange={setDialogOpen}
@@ -207,11 +210,22 @@ export default function OrgMentorshipExportPage() {
           dateRangeLabel={dateLabel}
           filterChips={filterChips}
           filename={data?.fileName.replace(/\.csv$/i, '')}
-          error={error}
-          onDownload={() => {
-            if (!data) return
-            saveAdminMentorExportCsv(data)
-            setDialogOpen(false)
+          error={downloadError ?? error}
+          downloading={downloading}
+          onDownload={async () => {
+            if (!data || !params) return
+            setDownloading(true)
+            setDownloadError(null)
+            try {
+              // The server writes the file (every matching session); the page only
+              // loaded the preview rows
+              await downloadAdminMentorExportCsv(params, data.fileName)
+              setDialogOpen(false)
+            } catch {
+              setDownloadError('Unable to download the CSV. Try again.')
+            } finally {
+              setDownloading(false)
+            }
           }}
         />
       </div>

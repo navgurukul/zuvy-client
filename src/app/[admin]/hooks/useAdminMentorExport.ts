@@ -55,7 +55,7 @@ export interface AdminMentorExportParams {
 const WHO_LABEL: Record<string, string> = { admin: 'Ops', ops: 'Ops', mentor: 'Mentor', student: 'Student' }
 const WHO_COLUMNS = new Set(['cancelledBy', 'cancellationAskedBy'])
 
-/** A cell as text, as it appears in the file (and the preview) */
+/** A cell as text, as it appears in the file (the server writes the file the same way) */
 export function exportCellText(row: ExportSession, key: string): string {
   const value = row[key]
   if (value === null || value === undefined) return ''
@@ -63,29 +63,57 @@ export function exportCellText(row: ExportSession, key: string): string {
   return WHO_COLUMNS.has(key) ? WHO_LABEL[text.toLowerCase()] ?? text : text
 }
 
-/** Saves the loaded export as a CSV, in the server's column order and with its file name */
-export function saveAdminMentorExportCsv(data: AdminMentorExportData) {
-  const escape = (value: string) => `"${value.replace(/"/g, '""')}"`
-  const header = data.columns.map((column) => escape(column.label)).join(',')
-  const rows = data.sessions.map((row) =>
-    data.columns.map((column) => escape(exportCellText(row, column.key))).join(','),
-  )
-  // The BOM makes Excel read the file as UTF-8 (names with accents, ₹, …)
-  const blob = new Blob([`﻿${[header, ...rows].join('\r\n')}`], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
+const toQuery = (params: AdminMentorExportParams): Record<string, unknown> => {
+  const query: Record<string, unknown> = { orgId: params.orgId }
+  if (params.bootcampId) query.bootcampId = params.bootcampId
+  if (params.mentorId) query.mentorId = params.mentorId
+  if (params.batchId) query.batchId = params.batchId
+  if (params.status) query.status = params.status
+  if (params.range === 'all') query.range = 'all'
+  else {
+    if (params.from) query.from = params.from
+    if (params.to) query.to = params.to
+  }
+  return query
+}
+
+/** The file name from Content-Disposition (UTF-8 form first), or null */
+export function fileNameFromDisposition(disposition: unknown): string | null {
+  const header = String(disposition || '')
+  const utf8 = header.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
+  if (utf8) return decodeURIComponent(utf8.trim())
+  return header.match(/filename="?([^";]+)"?/i)?.[1]?.trim() || null
+}
+
+/**
+ * Downloads the CSV the server writes (format=csv), so the browser never holds
+ * every session: an all-time export can be large.
+ */
+export async function downloadAdminMentorExportCsv(
+  params: AdminMentorExportParams,
+  fallbackName = 'mentorship-sessions.csv',
+): Promise<void> {
+  const res = await api.get<Blob>('/admin/mentor-sessions/export', {
+    params: { ...toQuery(params), format: 'csv' },
+    responseType: 'blob',
+  })
+  const url = URL.createObjectURL(res.data)
   const link = document.createElement('a')
   link.href = url
-  link.download = data.fileName || 'mentorship-sessions.csv'
+  link.download = fileNameFromDisposition(res.headers['content-disposition']) || fallbackName
   link.click()
   URL.revokeObjectURL(url)
 }
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
+/** Rows the preview shows; only these are loaded (the file comes from the server) */
+export const EXPORT_PREVIEW_ROWS = 5
+
 /**
- * Every session matching the filters (GET /admin/mentor-sessions/export: not paged),
- * loaded once so the page can preview the first rows, show the real row count and
- * save exactly that data. Pass null to skip loading.
+ * The Download page's preview: the first rows matching the filters and the real
+ * row count (GET /admin/mentor-sessions/export?limit=N). The file itself is
+ * downloaded with downloadAdminMentorExportCsv. Pass null to skip loading.
  */
 export function useAdminMentorExport(params: AdminMentorExportParams | null) {
   const [data, setData] = useState<AdminMentorExportData | null>(null)
@@ -106,17 +134,7 @@ export function useAdminMentorExport(params: AdminMentorExportParams | null) {
     setLoading(true)
     setError(null)
     try {
-      const query: Record<string, unknown> = { orgId }
-      if (bootcampId) query.bootcampId = bootcampId
-      if (mentorId) query.mentorId = mentorId
-      if (batchId) query.batchId = batchId
-      if (status) query.status = status
-      if (range === 'all') query.range = 'all'
-      else {
-        if (from) query.from = from
-        if (to) query.to = to
-      }
-
+      const query = { ...toQuery({ orgId: orgId as string | number, bootcampId, mentorId, batchId, status, range, from, to }), limit: EXPORT_PREVIEW_ROWS }
       const res = await api.get<AdminMentorExportData>('/admin/mentor-sessions/export', { params: query })
       if (request !== latestRequestRef.current) return
       const payload = res.data
