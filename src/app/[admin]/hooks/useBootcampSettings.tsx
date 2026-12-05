@@ -34,7 +34,8 @@ const useBootcampSettings = (courseId: string): UseBootcampSettingsReturn => {
         isModuleLocked: settings.isModuleLocked ?? false,
         isChapterLocked: settings.isChapterLocked ?? false,
         mentorshipEnabled: settings.mentorshipEnabled ?? false,
-        leaderboardEnabled: settings.leaderboardEnabled ?? false
+        leaderboardEnabled: settings.leaderboardEnabled ?? false,
+        viewMentorship: settings.viewMentorship ?? false,
       });
       setError(null);
     } catch (err: any) {
