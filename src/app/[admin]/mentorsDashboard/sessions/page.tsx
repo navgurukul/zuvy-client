@@ -174,6 +174,16 @@ const getSessionStatusBadge = (session: MyMentorSession) => {
   return UPCOMING_BADGE
 }
 
+/** Empty state text for a tab with no sessions, when the mentor has sessions in other tabs */
+const EMPTY_TAB_MESSAGE: Record<Exclude<SessionTab, "all">, string> = {
+  upcoming: "No upcoming sessions.",
+  ongoing: "No sessions are happening right now.",
+  reschedule: "No sessions need your action.",
+  completed: "No completed sessions yet.",
+  cancelled: "No cancelled sessions.",
+  missed: "No missed sessions.",
+}
+
 export default function SessionsPage() {
   const searchParams = useSearchParams()
   const tabParam = parseTabParam(searchParams.get("tab"))
@@ -638,11 +648,13 @@ export default function SessionsPage() {
   }, [rescheduleError])
 
   const isInitialLoading = loading && sessions.length === 0
-  // "No sessions yet" only when the mentor has none at all; an empty tab shows its own line in the list,
-  // and a failed fetch shows the error instead
-  const showGlobalEmptyState =
-    !loading && !error && sessions.length === 0 
-    // && summaryCounts.total === 0
+  // The large centred empty state for any empty tab (a failed fetch shows the error instead).
+  // "No sessions yet" only when the mentor has none at all; otherwise it names the tab.
+  const showGlobalEmptyState = !loading && !error && sessions.length === 0
+  const emptyStateMessage =
+    summaryCounts.total === 0 || activeTab === "all"
+      ? "No sessions yet. Sessions will appear here once students book your open slots."
+      : EMPTY_TAB_MESSAGE[activeTab]
 
   return isInitialLoading ? (
     <SessionsSkeleton />
@@ -796,7 +808,7 @@ export default function SessionsPage() {
               📋
             </div>
             <p className="text-sm text-gray-400 sm:whitespace-nowrap">
-              No sessions yet. Sessions will appear here once students book your open slots.
+              {emptyStateMessage}
             </p>
           </div>
         </div>
