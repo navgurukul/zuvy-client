@@ -41,9 +41,13 @@ export const validateGraduationDate = (
       return { isValid: false, error: `For ${currentYear}, only months up to ${MONTHS[currentMonth - 1]} are allowed` };
     }
   } else {
-    // Current students: only current year
-    if (selectedYear !== currentYear) {
-      return { isValid: false, error: `For ${yearOfStudy} year students, only ${currentYear} is allowed` };
+    // Current students (1st–4th): allowed range matches backend offsets
+    const minOffset: Record<string, number> = { '1st': 0, '2nd': 1, '3rd': 1, '4th': 1 };
+    const maxOffset: Record<string, number> = { '1st': 4, '2nd': 4, '3rd': 3, '4th': 2 };
+    const minYear = currentYear + (minOffset[yearOfStudy] ?? 0);
+    const maxYear = currentYear + (maxOffset[yearOfStudy] ?? 4);
+    if (selectedYear < minYear || selectedYear > maxYear) {
+      return { isValid: false, error: `For ${yearOfStudy} year students, graduation year must be between ${minYear} and ${maxYear}` };
     }
   }
   
@@ -61,7 +65,19 @@ export const getAllowedYears = (yearOfStudy: string): string[] => {
     }
     return years;
   } else {
-    return [currentYear.toString()];
+    // Offset range per year of study (matches backend):
+    // 1st → 0–4, 2nd → 1–4, 3rd → 1–3, 4th → 1–2
+    const minOffset: Record<string, number> = { '1st': 0, '2nd': 1, '3rd': 1, '4th': 1 };
+    const maxOffset: Record<string, number> = { '1st': 4, '2nd': 4, '3rd': 3, '4th': 2 };
+
+    const start = currentYear + (minOffset[yearOfStudy] ?? 0);
+    const end   = currentYear + (maxOffset[yearOfStudy] ?? 4);
+
+    const years = [];
+    for (let year = end; year >= start; year--) {
+      years.push(year.toString());
+    }
+    return years;
   }
 };
 
