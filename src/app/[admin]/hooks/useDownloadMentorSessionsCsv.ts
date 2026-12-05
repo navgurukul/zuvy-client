@@ -2,16 +2,13 @@
 
 import { useCallback, useState } from 'react'
 import { api } from '@/utils/axios.config'
+import { fileNameFromDisposition } from '@/app/[admin]/hooks/useAdminMentorExport'
 import { getMentorSessionAttendanceLabel } from '@/utils/mentorSessionAttendance'
 import {
   buildMentorSessionParams,
   type MentorSessionFilters,
   type OrganizationMentorSession,
 } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
-
-type ExportResponse = {
-  data?: OrganizationMentorSession[]
-}
 
 // Local time, like the bookings table (not UTC), so a 9:00 AM session exports as 09:00
 const pad = (value: number) => String(value).padStart(2, '0')
@@ -33,7 +30,13 @@ const csvTime = (value?: string | null) => {
   return date ? `${pad(date.getHours())}:${pad(date.getMinutes())}` : ''
 }
 
+// The server's labels for its tab status, so the preview reads like the server-written file
+const SESSION_STATUS_LABEL: Record<string, string> = {
+  upcoming: 'Upcoming', action_needed: 'Action needed', completed: 'Completed', missed: 'Missed', cancelled: 'Cancelled',
+}
+
 const getStatus = (session: OrganizationMentorSession) => {
+  if (session.sessionStatus && SESSION_STATUS_LABEL[session.sessionStatus]) return SESSION_STATUS_LABEL[session.sessionStatus]
   const state = `${session.lifecycleState} ${session.status}`.toUpperCase()
   if (state.includes('COMPLET')) return 'Completed'
   if (state.includes('MISSED') || state.includes('NO_SHOW')) return 'Missed'
@@ -67,9 +70,8 @@ export const MENTOR_SESSION_CSV_HEADERS = [
 export const MENTOR_SESSION_CSV_PREVIEW_COLUMNS = 19
 
 /**
- * One CSV row, as plain text: dates YYYY-MM-DD and times HH:mm (24-hour) in local
- * time, so Sheets can sort and filter them. The preview uses this too, so it
- * always matches the file.
+ * One preview row, as plain text: dates YYYY-MM-DD and times HH:mm (24-hour), so it
+ * reads like the file. The file itself is written by the server (in IST).
  */
 export function toMentorSessionCsvRow(session: OrganizationMentorSession): string[] {
   const cells = [
@@ -105,13 +107,6 @@ export function toMentorSessionCsvRow(session: OrganizationMentorSession): strin
   return cells.map((value) => (value === null || value === undefined ? '' : String(value)))
 }
 
-const createCsv = (sessions: OrganizationMentorSession[]) => {
-  const escape = (value: string) => `"${value.replace(/"/g, '""')}"`
-  const rows = sessions.map(toMentorSessionCsvRow)
-  const csv = [[...MENTOR_SESSION_CSV_HEADERS], ...rows].map((row) => row.map(escape).join(',')).join('\r\n')
-  return new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' })
-}
-
 const saveFile = (file: Blob, filename: string) => {
   const url = URL.createObjectURL(file)
   const anchor = document.createElement('a')
@@ -133,7 +128,7 @@ export function useDownloadMentorSessionsCsv(
   /**
    * Resolves true when the file was saved, so callers can close their dialog only on
    * success. `filename` (without .csv) is the name the page showed the user; it wins
-   * over the default, but not over a name the server sends.
+   * over the server's name.
    */
   const downloadCsv = useCallback(async (options: { filename?: string } = {}): Promise<boolean> => {
     if (!orgId || !bootcampId) {
@@ -144,27 +139,26 @@ export function useDownloadMentorSessionsCsv(
     setDownloading(true)
     setError(null)
     try {
+      // The server writes the CSV (format=csv): the browser never loads every
+      // session, and the file has the same 28 columns (IST) as the org export
       const response = await api.get<Blob>('/course-admin/mentor-sessions/export', {
-        params: buildMentorSessionParams(orgId, { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, to, search }),
+        params: { ...buildMentorSessionParams(orgId, { bootcampId, batchId, mentorId, hasRecording, lifecycleState, from, to, search }), format: 'csv' },
         responseType: 'blob',
       })
-      let file = response.data
-      const contentType = String(response.headers['content-type'] || file.type || '').toLowerCase()
-      if (contentType.includes('json')) {
-        const payload = JSON.parse(await file.text()) as ExportResponse | OrganizationMentorSession[]
-        const sessions = Array.isArray(payload) ? payload : payload.data
-        if (!Array.isArray(sessions)) throw new Error('The export response did not include session rows.')
-        file = createCsv(sessions)
-      }
-
-      const disposition = String(response.headers['content-disposition'] || '')
-      const filename = disposition.match(/filename\*?=(?:UTF-8''|\")?([^;\"]+)/i)?.[1]
-        || (options.filename ? `${options.filename}.csv` : `mentorship-bookings-${bootcampId}.csv`)
-      saveFile(file, decodeURIComponent(filename.replace(/\"/g, '').trim()))
+      // The name the page showed the user wins; else the server's
+      const filename = (options.filename ? `${options.filename}.csv` : null)
+        || fileNameFromDisposition(response.headers['content-disposition'])
+        || `mentorship-bookings-${bootcampId}.csv`
+      saveFile(response.data, filename)
       return true
     } catch (requestError) {
-      const message = (requestError as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message
-        || (requestError as { message?: string })?.message
+      // A blob request gets its error body as a Blob too: read the server's message
+      const body = (requestError as { response?: { data?: unknown } })?.response?.data
+      let message: string | undefined
+      if (body instanceof Blob) {
+        try { message = JSON.parse(await body.text())?.message } catch { /* not JSON */ }
+      }
+      message = message || (requestError as { message?: string })?.message
       setError(message || 'Unable to download the bookings CSV.')
       return false
     } finally {

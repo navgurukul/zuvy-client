@@ -312,7 +312,9 @@ export function useMyMentorSessions(
     endpoint: MyMentorSessionsEndpoint,
     filter?: SessionFilter,
     sort?: SessionSortOrder,
-    sortBy?: SessionSortBy
+    sortBy?: SessionSortBy,
+    /** Only the first N sessions (one request), for screens that show a few, e.g. the dashboard's next 5. Default: every page. */
+    maxRows?: number
 ) {
     const [sessions, setSessions] = useState<MyMentorSession[]>([])
     const [counts, setCounts] = useState<SessionCounts>({})
@@ -336,6 +338,7 @@ export function useMyMentorSessions(
             let firstPage: MyMentorSessionsResponse | null = null
             let lastServerTime: string | null = null
 
+            const pageSize = maxRows ? Math.min(maxRows, PAGE_SIZE) : PAGE_SIZE
             for (let page = 0; page < MAX_PAGES; page++) {
                 const queryParams = new URLSearchParams()
                 if (filter) {
@@ -347,8 +350,8 @@ export function useMyMentorSessions(
                 if (sortBy) {
                     queryParams.set('sortBy', sortBy)
                 }
-                queryParams.set('limit', String(PAGE_SIZE))
-                queryParams.set('offset', String(page * PAGE_SIZE))
+                queryParams.set('limit', String(pageSize))
+                queryParams.set('offset', String(page * pageSize))
 
                 const response = await api.get<MyMentorSessionsResponse>(`${endpoint}?${queryParams.toString()}`)
                 if (requestId !== latestRequestRef.current) return
@@ -359,7 +362,8 @@ export function useMyMentorSessions(
                 allSessions.push(...pageSessions)
 
                 // A plain array response isn't paged; a short page is the last one
-                if (Array.isArray(response.data) || pageSessions.length < PAGE_SIZE) break
+                if (Array.isArray(response.data) || pageSessions.length < pageSize) break
+                if (maxRows && allSessions.length >= maxRows) break
             }
 
             // Drop duplicates if a row moved between pages while paging
@@ -390,7 +394,7 @@ export function useMyMentorSessions(
         } finally {
             if (requestId === latestRequestRef.current && !options.silent) setLoading(false)
         }
-    }, [endpoint, filter, sort, sortBy])
+    }, [endpoint, filter, sort, sortBy, maxRows])
 
     useEffect(() => {
         if (initialFetch) getMySessions()

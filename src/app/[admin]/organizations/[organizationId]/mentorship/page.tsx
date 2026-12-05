@@ -327,10 +327,12 @@ export default function OrganizationMentorshipPage() {
   } = useAdminMentorOverview(orgId, date)
 
   // ── Overview — filtered by selected course (for stats) ───────────────────────
+  // Only fetched once a course is picked: with none, it would be the same request
+  // as the all-courses overview above
   const {
     overview: filteredOverview,
     refetch: refetchFilteredOverview,
-  } = useAdminMentorOverview(orgId, date, selectedCourseId ?? undefined)
+  } = useAdminMentorOverview(orgId, date, selectedCourseId ?? undefined, Boolean(selectedCourseId))
 
   // Use filtered stats when a course is selected, otherwise use the all-courses overview
   const activeOverview = selectedCourseId ? filteredOverview : allCoursesOverview

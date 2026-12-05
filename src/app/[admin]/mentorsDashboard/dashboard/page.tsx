@@ -30,6 +30,9 @@ import { MentorDashboardSkeleton } from "@/app/[admin]/organizations/[organizati
 import { Progress } from "@nextui-org/react"
 import { cn } from "@/lib/utils"
 
+/** Sessions the dashboard's schedule card lists */
+const SCHEDULE_ROWS = 5
+
 const formatDateTime = (value: string) =>
   new Date(value).toLocaleString("en-US", {
     month: "short",
@@ -172,22 +175,19 @@ function DashboardPageContent() {
   const searchParams = useSearchParams()
   const orgId = searchParams.get("orgId")
   const role = pathname.split("/")[1]
-  const {
-    sessions: completedSessions,
-    loading: completedSessionsLoading,
-    error: completedSessionsError,
-  } = useMyMentorSessions(true, "/instructor/mentor-sessions/my", "completed", "desc", "start")
+  // The schedule card shows the next SCHEDULE_ROWS sessions (ongoing first), so only
+  // that many are fetched; the totals come from the metrics
   const {
     sessions: upcomingSessions,
     loading: upcomingSessionsLoading,
     error: upcomingSessionsError,
-  } = useMyMentorSessions(true, "/instructor/mentor-sessions/my", "upcoming", "asc", "start")
+  } = useMyMentorSessions(true, "/instructor/mentor-sessions/my", "upcoming", "asc", "start", SCHEDULE_ROWS)
   // Happening now (started, not ended): listed first, above the upcoming ones
   const {
     sessions: ongoingSessions,
     loading: ongoingSessionsLoading,
     error: ongoingSessionsError,
-  } = useMyMentorSessions(true, "/instructor/mentor-sessions/my", "ongoing", "asc", "start")
+  } = useMyMentorSessions(true, "/instructor/mentor-sessions/my", "ongoing", "asc", "start", SCHEDULE_ROWS)
   const {
     metrics,
     loading: metricsLoading,
@@ -203,7 +203,6 @@ function DashboardPageContent() {
   } = useNotifications()
 
   const isInitialLoading =
-    completedSessionsLoading ||
     metricsLoading ||
     notificationsLoading
 
@@ -557,7 +556,7 @@ function DashboardPageContent() {
               )}
               {!listLoading &&
                 !listError &&
-                scheduleSessions.slice(0, 5).map((session) => (
+                scheduleSessions.slice(0, SCHEDULE_ROWS).map((session) => (
                   <div key={session.id} className=" border-b p-3 flex items-center justify-between gap-3 mb-0">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-800/50 text-xs font-semibold text-emerald-700 dark:text-emerald-600">
