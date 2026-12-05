@@ -11,7 +11,8 @@ import {
   proposeDistribution,
   sumCounts,
 } from '../distribution';
-import { GenerateQuestionsRequestBody, TopicWithDifficultyLevel } from '@/hooks/hookType';
+import { GenerateQuestionsRequestBody } from '@/hooks/hookType';
+import { TopicWithDifficultyEval } from '@/hooks/adaptiveAssessmentEval/types';
 import { api } from '@/utils/axios.config';
 import { toast } from '@/components/ui/use-toast';
 
@@ -21,8 +22,9 @@ interface StepTopicsBaselineProps {
   baselineOptions: Chapter[];
   bankTopics: string[];
   bankQuestions: Question[];
-  orgTopics: TopicWithDifficultyLevel[];
+  orgTopics: TopicWithDifficultyEval[];
   orgTopicsLoading: boolean;
+  orgTopicsError: string | null;
   refreshOrgTopics: () => Promise<unknown>;
   topicAvailability: Record<string, BandCounts>;
   distributionSummary: DistributionSummary;
@@ -39,6 +41,7 @@ export function StepTopicsBaseline({
   set,
   orgTopics,
   orgTopicsLoading,
+  orgTopicsError,
   refreshOrgTopics,
   topicAvailability,
   distributionSummary: summary,
@@ -50,12 +53,16 @@ export function StepTopicsBaseline({
 
   const selectedNames = useMemo(() => a.poolTopics.map((t) => t.name), [a.poolTopics]);
 
-  // Chips: every org topic, plus any selected topic the list doesn't contain
-  // (e.g. restored from a saved assessment).
+  // Chips: every org topic with its question total ("Functions & Closures 47"), plus any
+  // selected topic the list doesn't contain (e.g. restored from a saved assessment, or deleted since).
   const chipTopics = useMemo(() => {
-    const list = orgTopics.map((t) => ({ id: t.id, name: t.name }));
+    const list: { id: number; name: string; total: number }[] = orgTopics.map((t) => ({
+      id: t.id,
+      name: t.name,
+      total: t.total ?? sumCounts(t.difficultyLevel),
+    }));
     a.poolTopics.forEach((pt) => {
-      if (!list.some((t) => t.name === pt.name)) list.push(pt);
+      if (!list.some((t) => t.name === pt.name)) list.push({ ...pt, total: 0 });
     });
     return list;
   }, [orgTopics, a.poolTopics]);
@@ -209,21 +216,47 @@ export function StepTopicsBaseline({
           questions.
         </p>
 
+        {orgTopicsError && (
+          <div
+            role="alert"
+            className="mb-3 flex items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-300"
+          >
+            <span className="flex items-center gap-2">
+              <AlertCircle size={14} className="shrink-0" />
+              Couldn&apos;t load topics. {orgTopicsError}
+            </span>
+            <button
+              type="button"
+              onClick={() => refreshOrgTopics()}
+              disabled={orgTopicsLoading}
+              className="inline-flex shrink-0 items-center gap-1 font-semibold text-primary hover:underline disabled:opacity-60"
+            >
+              <RefreshCw size={12} className={orgTopicsLoading ? 'animate-spin' : ''} /> Retry
+            </button>
+          </div>
+        )}
+
         {chipTopics.length === 0 ? (
           <div className="flex items-center gap-2 py-2 text-[13px] text-muted-foreground">
             {orgTopicsLoading ? (
               <>
                 <Loader2 size={14} className="animate-spin" /> Loading topics…
               </>
-            ) : (
-              'No topics yet. Create topics in the Question Bank.'
+            ) : orgTopicsError ? null : (
+              <span>
+                No topics yet.{' '}
+                <a href={questionBankUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary hover:underline">
+                  Create topics in the Question Bank
+                </a>
+                , then come back.
+              </span>
             )}
           </div>
         ) : (
           <div className="flex flex-wrap gap-2.5">
             {chipTopics.map((t) => {
               const selected = selectedNames.includes(t.name);
-              const count = sumCounts(topicAvailability[t.name]);
+              const count = t.total;
               const empty = count === 0;
               const chipClass = selected
                 ? empty
