@@ -357,9 +357,58 @@ export interface UseOpenTestUploadReturn {
 export interface UseOpenTestUploadSessionReturn {
   /** The question's open session, or null when there is none. */
   session: TestUploadSession | null;
+  /** True only while the page shows the full loading state (not during a silent refetch). */
   loading: boolean;
   error: TestUploadApiError | null;
-  refetch: () => Promise<void>;
+  /**
+   * Reloads the session and resolves to it. Pass `{ silent: true }` to refresh
+   * in the background without showing the loading state.
+   */
+  refetch: (options?: { silent?: boolean }) => Promise<TestUploadSession | null>;
+}
+
+/** Result of reading one saved file: its full text, or the API error. */
+export type ReadTestFileResult =
+  | { text: string; error?: undefined }
+  | { text?: undefined; error: TestUploadApiError };
+
+export interface UseTestUploadFilesReturn {
+  /** Saves one file (e.g. "01.in") in the session. Resolves to null on success, or the API error. */
+  uploadTestFile: (uploadId: string, fileName: string, text: string) => Promise<TestUploadApiError | null>;
+  /** Reads the full text of a file saved in the session. */
+  readTestFile: (uploadId: string, fileName: string) => Promise<ReadTestFileResult>;
+}
+
+/**
+ * State of one test case on the entry page:
+ * - 'saved': both files are saved in the session.
+ * - 'changed': saved, but edited on this page since then (must be saved again).
+ * - 'unsaved': not saved yet.
+ */
+export type TestCaseStatus = 'saved' | 'changed' | 'unsaved';
+
+export interface UseTestCaseEntryReturn {
+  /** The test case being edited, or null when every test case is saved. */
+  currentTest: number | null;
+  /** Values of the current test case: one per input, then the expected output. */
+  currentValues: string[];
+  /** Data type of each value in `currentValues`. */
+  fieldTypes: string[];
+  /** Messages for invalid fields, keyed by field index. */
+  fieldErrors: Record<number, string>;
+  /** Message shown above the form when saving or loading fails. */
+  saveError: string | null;
+  savedCount: number;
+  saving: boolean;
+  loadingTest: boolean;
+  /** True when typed values would be lost by closing the tab. */
+  hasUnsavedChanges: boolean;
+  getStatus: (testNumber: number) => TestCaseStatus;
+  /** Going back is always allowed; going ahead only after every earlier test case is saved. */
+  canOpen: (testNumber: number) => boolean;
+  openTest: (testNumber: number) => void;
+  updateValue: (fieldIndex: number, value: string) => void;
+  saveCurrentTest: () => void;
 }
 
 /** A message sent between tabs on the test-cases BroadcastChannel. */

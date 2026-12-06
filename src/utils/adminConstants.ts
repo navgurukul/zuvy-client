@@ -35,6 +35,15 @@ export const INPUT_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 export const DEFAULT_INPUT_NAME_PREFIX = 'input'
 
 /**
+ * Each test case is saved as two files named by its number: `01.in` holds the
+ * input values (one per line, in input order) and `01.out` the expected output.
+ */
+export const TEST_FILE_KINDS = {
+    INPUT: 'in',
+    OUTPUT: 'out',
+} as const
+
+/**
  * `errorCode` values returned by the test upload APIs (see backend_apis.md,
  * "Errors to handle"). Use these instead of typing the strings by hand.
  */

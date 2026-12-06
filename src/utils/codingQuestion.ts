@@ -2,8 +2,12 @@ import {
     DEFAULT_INPUT_NAME_PREFIX,
     MAX_TEST_CASES,
     TEST_CASES_WINDOW_NAME_PREFIX,
+    TEST_FILE_KINDS,
 } from './adminConstants'
-import type { TestUploadApiError } from '@/app/[admin]/hooks/hookType'
+import type {
+    TestUploadApiError,
+    TestUploadFileMeta,
+} from '@/app/[admin]/hooks/hookType'
 
 export const getAvailableInputTypes = <T extends string>(
     inputTypes: readonly T[],
@@ -138,6 +142,83 @@ export const getTestCasesPagePath = (
 /** One window name per question, so the same question always reuses one tab. */
 export const getTestCasesWindowName = (questionId: number) =>
     `${TEST_CASES_WINDOW_NAME_PREFIX}${questionId}`
+
+// ---- Test case files (01.in / 01.out) ----
+
+/** Test cases are numbered with two digits: 1 -> "01". */
+export const getTestCaseName = (testNumber: number) =>
+    String(testNumber).padStart(2, '0')
+
+/** File name for one side of a test case, e.g. (3, 'in') -> "03.in". */
+export const getTestFileName = (
+    testNumber: number,
+    kind: (typeof TEST_FILE_KINDS)[keyof typeof TEST_FILE_KINDS]
+) => `${getTestCaseName(testNumber)}.${kind}`
+
+/**
+ * The text saved for one value. Strings are kept as typed (only Windows line
+ * endings are changed to "\n"), because spaces can matter. Other values are
+ * trimmed, and booleans are lower-cased.
+ */
+export const toTestFileValue = (type: string, value: string) => {
+    if (type === 'str') return value.replace(/\r\n/g, '\n')
+    return type === 'bool' ? value.trim().toLowerCase() : value.trim()
+}
+
+/** A value is missing when it is empty (or only spaces, for non-string types). */
+export const isTestValueEmpty = (type: string, value: string) =>
+    type === 'str' ? value.length === 0 : value.trim() === ''
+
+/** True when two lists of test case values are exactly the same. */
+export const areSameTestValues = (
+    first: ReadonlyArray<string>,
+    second: ReadonlyArray<string>
+) =>
+    first.length === second.length &&
+    first.every((value, index) => value === second[index])
+
+/** The text of an `.in` file: one value per line, in the order of the inputs. */
+export const buildInputFileText = (
+    values: ReadonlyArray<string>,
+    types: ReadonlyArray<string>
+) => values.map((value, index) => toTestFileValue(types[index], value)).join('\n')
+
+/**
+ * Splits a saved `.in` file back into its values. The server stores exactly one
+ * line per input (JSON values are compacted to one line), so this is safe.
+ */
+export const splitInputFileText = (text: string) => text.split('\n')
+
+/** True when both files of a test case are saved in the session. */
+export const isTestCaseSaved = (
+    files: Record<string, TestUploadFileMeta>,
+    testNumber: number
+) =>
+    Boolean(files[getTestFileName(testNumber, TEST_FILE_KINDS.INPUT)]) &&
+    Boolean(files[getTestFileName(testNumber, TEST_FILE_KINDS.OUTPUT)])
+
+/** How many test cases have both files saved. */
+export const countSavedTestCases = (
+    files: Record<string, TestUploadFileMeta>,
+    testCount: number
+) => {
+    let saved = 0
+    for (let testNumber = 1; testNumber <= testCount; testNumber++) {
+        if (isTestCaseSaved(files, testNumber)) saved++
+    }
+    return saved
+}
+
+/** The first test case still missing a file, or null when all are saved. */
+export const getFirstUnsavedTestNumber = (
+    files: Record<string, TestUploadFileMeta>,
+    testCount: number
+) => {
+    for (let testNumber = 1; testNumber <= testCount; testNumber++) {
+        if (!isTestCaseSaved(files, testNumber)) return testNumber
+    }
+    return null
+}
 
 // ---- Opening the test-case tab without being blocked ----
 // Browsers block tabs opened after an `await`, because they no longer count as

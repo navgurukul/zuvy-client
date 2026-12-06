@@ -1,4 +1,4 @@
-import type { CodingTestPlan } from '@/app/[admin]/hooks/hookType';
+import type { CodingTestPlan, TestCaseStatus } from '@/app/[admin]/hooks/hookType';
 
 export type Difficulty = 'Easy' | 'Medium' | 'Hard';
 export type QuestionType = 'MCQ';
@@ -247,6 +247,28 @@ export interface NewCodingProblemFormProps {
   difficulty?: { label: string; value: string }[];
   offset?: number;
   position?: string;
+}
+
+// TestCaseNavigator
+export interface TestCaseNavigatorProps {
+  testCount: number;
+  currentTest: number | null;
+  getStatus: (testNumber: number) => TestCaseStatus;
+  canOpen: (testNumber: number) => boolean;
+  onOpen: (testNumber: number) => void;
+  disabled: boolean;
+}
+
+// TestCaseEntryForm
+export interface TestCaseEntryFormProps {
+  /** Input names and types, in order. */
+  inputs: Array<{ name: string; type: string }>;
+  outputType: string;
+  /** One value per input, then the expected output. */
+  values: string[];
+  fieldErrors: Record<number, string>;
+  onChange: (fieldIndex: number, value: string) => void;
+  disabled: boolean;
 }
 
 // TestUploadLauncher
