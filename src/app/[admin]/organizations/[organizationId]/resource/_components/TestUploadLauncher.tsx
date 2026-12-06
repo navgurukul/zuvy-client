@@ -1,0 +1,240 @@
+'use client'
+
+import { useState } from 'react'
+import { useParams } from 'next/navigation'
+import { AlertTriangle, CheckCircle2, ExternalLink } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { toast } from '@/components/ui/use-toast'
+import { useOpenTestUpload } from '@/app/[admin]/hooks/useOpenTestUpload'
+import { useTestCasesChannel } from '@/app/[admin]/hooks/useTestCasesChannel'
+import { TestUploadSession } from '@/app/[admin]/hooks/hookType'
+import { TEST_CASES_MESSAGE_TYPES } from '@/utils/adminConstants'
+import {
+    formatTestUploadExpiry,
+    getTestCasesPagePath,
+    getTestCasesWindowName,
+    releaseTestCasesTab,
+    reserveTestCasesTab,
+    showTestCasesTab,
+} from '@/utils/codingQuestion'
+import { TestUploadLauncherProps } from './adminResourceComponentType'
+
+/**
+ * Shown in the create dialog once the question is saved. It opens a test
+ * upload session for the question, then opens the test-case page in a new tab.
+ *
+ * Flow:
+ * 1. "Add Test Cases" opens a session with the planned inputs, output and count.
+ * 2. If another session is already open, the admin can resume it, or discard it
+ *    and start again (after confirming).
+ * 3. Once a session is open, the button just brings the test-case tab back.
+ */
+export default function TestUploadLauncher({
+    questionId,
+    testPlan,
+    onClose,
+}: TestUploadLauncherProps) {
+    // `admin` is the role segment of the URL ([admin] folder), e.g. "admin" or "instructor".
+    const { admin: roleSegment, organizationId } = useParams()
+    const orgId = Number(organizationId)
+    const testCasesUrl = getTestCasesPagePath(
+        String(roleSegment),
+        orgId,
+        questionId
+    )
+
+    const { openTestUpload, loading } = useOpenTestUpload()
+    const { postMessage } = useTestCasesChannel(questionId)
+
+    // The session test cases are being added to, once one is open.
+    const [session, setSession] = useState<TestUploadSession | null>(null)
+    // A session that was already open when we tried to start a new one.
+    const [existingSession, setExistingSession] =
+        useState<TestUploadSession | null>(null)
+    const [isReplaceConfirmOpen, setIsReplaceConfirmOpen] = useState(false)
+    // True when the browser blocked the new tab; we then show a plain link.
+    const [isTabBlocked, setIsTabBlocked] = useState(false)
+
+    const goToTestCasesTab = (tab: Window | null) => {
+        if (tab) {
+            showTestCasesTab(tab, testCasesUrl)
+            setIsTabBlocked(false)
+        } else {
+            setIsTabBlocked(true)
+        }
+    }
+
+    const startSession = async (replaceOpen: boolean) => {
+        // Reserve the tab before the API call, while this still counts as a click.
+        const tab = reserveTestCasesTab(questionId)
+
+        const result = await openTestUpload(questionId, {
+            ...testPlan,
+            // A new question has no live tests yet, so there is no version.
+            baseVersion: null,
+            ...(replaceOpen ? { replaceOpen: true } : {}),
+        })
+
+        if (result.status === 'opened') {
+            setSession(result.session)
+            setExistingSession(null)
+            postMessage(
+                replaceOpen
+                    ? TEST_CASES_MESSAGE_TYPES.SESSION_REPLACED
+                    : TEST_CASES_MESSAGE_TYPES.SESSION_OPENED,
+                result.session.uploadId
+            )
+            goToTestCasesTab(tab)
+            return
+        }
+
+        releaseTestCasesTab(tab)
+        if (result.status === 'in-progress') {
+            setExistingSession(result.openSession)
+            return
+        }
+        toast.error({
+            title: 'Could not start adding test cases',
+            description: result.error.message,
+        })
+    }
+
+    // Opens the page for a session that is already open; no new session is created.
+    const handleResume = () => {
+        goToTestCasesTab(reserveTestCasesTab(questionId))
+        if (existingSession) {
+            setSession(existingSession)
+            setExistingSession(null)
+        }
+    }
+
+    return (
+        <div
+            role="status"
+            className="space-y-3 rounded-lg border border-border bg-card p-4"
+        >
+            <div className="flex items-start gap-3">
+                <CheckCircle2
+                    size={20}
+                    className="mt-0.5 shrink-0 text-primary"
+                />
+                <div>
+                    <p className="font-semibold text-foreground">
+                        Question saved
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                        {session
+                            ? `Add the ${session.testCount} test cases in the test-case tab. Nothing goes live until you publish them there. The session stays open until ${formatTestUploadExpiry(session.expiresAt)}.`
+                            : 'Next, add its test cases one at a time. They open in a new tab.'}
+                    </p>
+                </div>
+            </div>
+
+            {existingSession && (
+                <div className="flex items-start gap-3 rounded-md border border-border bg-muted p-3">
+                    <AlertTriangle
+                        size={18}
+                        className="mt-0.5 shrink-0 text-warning"
+                    />
+                    <div className="space-y-2">
+                        <p className="text-sm text-foreground">
+                            A test session is already open for this question:{' '}
+                            {existingSession.testsUploaded ?? 0} of{' '}
+                            {existingSession.testCount} test cases saved. It
+                            stays open until{' '}
+                            {formatTestUploadExpiry(existingSession.expiresAt)}.
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                            <Button type="button" size="sm" onClick={handleResume}>
+                                Resume
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="text-destructive hover:text-destructive"
+                                onClick={() => setIsReplaceConfirmOpen(true)}
+                                disabled={loading}
+                            >
+                                Discard and start again
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {isTabBlocked && (
+                <p className="text-sm text-muted-foreground">
+                    Your browser blocked the new tab.{' '}
+                    <a
+                        href={testCasesUrl}
+                        target={getTestCasesWindowName(questionId)}
+                        className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+                    >
+                        Open the test-case page
+                        <ExternalLink size={14} />
+                    </a>
+                </p>
+            )}
+
+            <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={onClose}>
+                    Close
+                </Button>
+                {!existingSession && (
+                    <Button
+                        type="button"
+                        disabled={loading}
+                        onClick={() =>
+                            session ? handleResume() : startSession(false)
+                        }
+                    >
+                        {loading
+                            ? 'Opening...'
+                            : session
+                              ? 'Open Test Cases Tab'
+                              : 'Add Test Cases'}
+                    </Button>
+                )}
+            </div>
+
+            <AlertDialog
+                open={isReplaceConfirmOpen}
+                onOpenChange={setIsReplaceConfirmOpen}
+            >
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>
+                            Discard the open test session?
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                            The test cases saved in that session will be deleted
+                            and a new session will start. Live test cases are not
+                            changed. If the session is open in another tab, that
+                            tab will stop working.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Keep it</AlertDialogCancel>
+                        <AlertDialogAction
+                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            onClick={() => startSession(true)}
+                        >
+                            Discard and start again
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+        </div>
+    )
+}

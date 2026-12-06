@@ -1,3 +1,5 @@
+import type { CodingTestPlan } from '@/app/[admin]/hooks/hookType';
+
 export type Difficulty = 'Easy' | 'Medium' | 'Hard';
 export type QuestionType = 'MCQ';
 
@@ -241,10 +243,19 @@ export interface NewCodingProblemFormProps {
   setIsDialogOpen: (open: boolean) => void;
   filteredCodingQuestions:any
   setCodingQuestions:any
-  selectedOptions?: Record<string, any>; 
+  selectedOptions?: Record<string, any>;
   difficulty?: { label: string; value: string }[];
   offset?: number;
   position?: string;
+}
+
+// TestUploadLauncher
+export interface TestUploadLauncherProps {
+  /** The saved question that test cases are added to. */
+  questionId: number;
+  /** Input names/types, output type and number of test cases chosen in the form. */
+  testPlan: CodingTestPlan;
+  onClose: () => void;
 }
 
 

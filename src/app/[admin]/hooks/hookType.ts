@@ -1,6 +1,7 @@
 import { AssessmentSubmissions } from "../organizations/[organizationId]/courses/[courseId]/(courseTabs)/submissions/components/courseSubmissionComponentType";
 import { MentorAvailabilitySlot } from "@/hooks/useMentorAvailability";
 import { VideoData } from "../organizations/[organizationId]/courses/[courseId]/(courseTabs)/submissions/components/courseSubmissionComponentType";
+import type { TEST_CASES_MESSAGE_TYPES } from "@/utils/adminConstants";
 
 // useAllCourses
 export interface coursePermissions {
@@ -296,6 +297,79 @@ export interface UseCreateCodingQuestionReturn {
   createQuestion: (data: CreateCodingQuestionData) => Promise<CreatedCodingQuestion | null>;
   loading: boolean;
   error: string | null;
+}
+
+
+// Test upload sessions (useOpenTestUpload, useOpenTestUploadSession)
+
+/** Body of an error from the test upload APIs. */
+export interface TestUploadApiError {
+  message: string;
+  /** Stable code to switch on, e.g. UPLOAD_IN_PROGRESS (see TEST_UPLOAD_ERROR_CODES). */
+  errorCode?: string;
+  details?: Record<string, unknown>;
+}
+
+/** One file saved in a session, e.g. "01.in". */
+export interface TestUploadFileMeta {
+  sha256: string;
+  bytes: number;
+  preview: string;
+  uploadedAt?: string;
+  warnings?: string[];
+}
+
+/** An upload session, as returned when it is created or loaded. */
+export interface TestUploadSession {
+  uploadId: string;
+  /** Only present when the session is loaded, not when it is first created. */
+  status?: 'open' | 'expired' | 'committed';
+  /** The live test version the session started from (null for a new question). */
+  baseVersion: number | null;
+  expiresAt: string;
+  signature: { inputs: Array<{ name: string; type: string }>; output: string };
+  /** The final number of test cases planned for this session. */
+  testCount: number;
+  /** How many test cases have at least one file saved. Only present when loaded. */
+  testsUploaded?: number;
+  /** Saved files by name, e.g. { "01.in": {...}, "01.out": {...} }. */
+  files: Record<string, TestUploadFileMeta>;
+}
+
+export interface OpenTestUploadRequest extends CodingTestPlan {
+  baseVersion: number | null;
+  /** true discards the question's open session and starts a new one. Send only after the admin confirms. */
+  replaceOpen?: boolean;
+}
+
+/** What happened when we tried to open a session. */
+export type OpenTestUploadResult =
+  | { status: 'opened'; session: TestUploadSession }
+  /** Another session is already open for this question; it is returned so the admin can resume or replace it. */
+  | { status: 'in-progress'; openSession: TestUploadSession }
+  | { status: 'failed'; error: TestUploadApiError };
+
+export interface UseOpenTestUploadReturn {
+  openTestUpload: (questionId: number, request: OpenTestUploadRequest) => Promise<OpenTestUploadResult>;
+  loading: boolean;
+}
+
+export interface UseOpenTestUploadSessionReturn {
+  /** The question's open session, or null when there is none. */
+  session: TestUploadSession | null;
+  loading: boolean;
+  error: TestUploadApiError | null;
+  refetch: () => Promise<void>;
+}
+
+/** A message sent between tabs on the test-cases BroadcastChannel. */
+export interface TestCasesChannelMessage {
+  type: (typeof TEST_CASES_MESSAGE_TYPES)[keyof typeof TEST_CASES_MESSAGE_TYPES];
+  /** Tabs ignore messages about other questions. */
+  questionId: number;
+  uploadId?: string;
+  /** Identifies the sender, so a tab can ignore its own messages. */
+  senderId?: string;
 }
 
 

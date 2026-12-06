@@ -33,3 +33,44 @@ export const INPUT_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 
 /** Prefix for the default input names: input1, input2, ... */
 export const DEFAULT_INPUT_NAME_PREFIX = 'input'
+
+/**
+ * `errorCode` values returned by the test upload APIs (see backend_apis.md,
+ * "Errors to handle"). Use these instead of typing the strings by hand.
+ */
+export const TEST_UPLOAD_ERROR_CODES = {
+    INVALID_TEST_COUNT: 'INVALID_TEST_COUNT',
+    INVALID_SIGNATURE: 'INVALID_SIGNATURE',
+    BAD_VALUE: 'BAD_VALUE',
+    UPLOAD_IN_PROGRESS: 'UPLOAD_IN_PROGRESS',
+    UPLOAD_NOT_FOUND: 'UPLOAD_NOT_FOUND',
+    UPLOAD_CLOSED: 'UPLOAD_CLOSED',
+    VERSION_CONFLICT: 'VERSION_CONFLICT',
+    TOO_FEW_TESTS: 'TOO_FEW_TESTS',
+    NO_ACTIVE_TESTS: 'NO_ACTIVE_TESTS',
+    SIGNATURE_MISMATCH: 'SIGNATURE_MISMATCH',
+    SIGNATURE_CHANGED: 'SIGNATURE_CHANGED',
+} as const
+
+// ---- Coding questions: test-case page in a separate browser tab ----
+
+/**
+ * The test-case page opens in its own tab. Tabs tell each other about changes
+ * through this BroadcastChannel. A message only asks the other tab to refresh;
+ * the server always has the real state.
+ */
+export const TEST_CASES_CHANNEL_NAME = 'coding_test_cases_channel'
+
+/** Message types sent on the test-cases channel. */
+export const TEST_CASES_MESSAGE_TYPES = {
+    SESSION_OPENED: 'session-opened',
+    SESSION_REPLACED: 'session-replaced',
+    TESTS_COMMITTED: 'tests-committed',
+    TAB_CLOSED: 'tab-closed',
+} as const
+
+/**
+ * Window name prefix for the test-case tab. Opening the page with the same
+ * name (one per question) reuses that tab instead of opening a duplicate.
+ */
+export const TEST_CASES_WINDOW_NAME_PREFIX = 'zuvy-tests-'

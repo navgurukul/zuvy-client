@@ -26,8 +26,9 @@ import { Textarea } from '@/components/ui/textarea'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { CheckCircle2, Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { NewCodingProblemFormProps } from './adminResourceComponentType'
+import TestUploadLauncher from './TestUploadLauncher'
 import { useCreateCodingQuestion } from '@/app/[admin]/hooks/useCreateCodingQuestion'
 import { CodingTestPlan } from '@/app/[admin]/hooks/hookType'
 import { useParams } from 'next/navigation'
@@ -149,8 +150,8 @@ export default function NewCodingProblemForm({
     const orgId = Number(organizationId)
     const [activeTab, setActiveTab] = useState('details')
 
-    // Set once the question is saved. The ID and the chosen test setup are kept
-    // so the test upload session can be opened for this question next.
+    // Set once the question is saved. The ID and the chosen test setup are passed
+    // to TestUploadLauncher, which opens the test upload session for this question.
     const [createdQuestion, setCreatedQuestion] = useState<{
         id: number
         testPlan: CodingTestPlan
@@ -584,32 +585,11 @@ export default function NewCodingProblemForm({
                             </fieldset>
 
                             {createdQuestion ? (
-                                <div
-                                    role="status"
-                                    className="flex items-center justify-between gap-4 rounded-lg border border-border bg-card p-4"
-                                >
-                                    <div className="flex items-start gap-3">
-                                        <CheckCircle2
-                                            size={20}
-                                            className="mt-0.5 shrink-0 text-primary"
-                                        />
-                                        <div>
-                                            <p className="font-semibold text-foreground">
-                                                Question saved
-                                            </p>
-                                            <p className="text-sm text-muted-foreground">
-                                                Test cases are added next, one at a time, on a separate page.
-                                            </p>
-                                        </div>
-                                    </div>
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        onClick={() => setIsDialogOpen(false)}
-                                    >
-                                        Close
-                                    </Button>
-                                </div>
+                                <TestUploadLauncher
+                                    questionId={createdQuestion.id}
+                                    testPlan={createdQuestion.testPlan}
+                                    onClose={() => setIsDialogOpen(false)}
+                                />
                             ) : (
                                 <>
                                     <p className="text-sm text-muted-foreground">
