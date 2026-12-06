@@ -61,6 +61,9 @@ export const TEST_UPLOAD_ERROR_CODES = {
     SIGNATURE_CHANGED: 'SIGNATURE_CHANGED',
 } as const
 
+/** A test upload session stays open for 24 hours. Warn the admin in its last hour. */
+export const TEST_UPLOAD_EXPIRY_WARNING_MS = 60 * 60 * 1000
+
 // ---- Coding questions: test-case page in a separate browser tab ----
 
 /**

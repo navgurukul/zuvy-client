@@ -54,7 +54,6 @@ export default function TestUploadLauncher({
     )
 
     const { openTestUpload, loading } = useOpenTestUpload()
-    const { postMessage } = useTestCasesChannel(questionId)
 
     // The session test cases are being added to, once one is open.
     const [session, setSession] = useState<TestUploadSession | null>(null)
@@ -64,11 +63,24 @@ export default function TestUploadLauncher({
     const [isReplaceConfirmOpen, setIsReplaceConfirmOpen] = useState(false)
     // True when the browser blocked the new tab; we then show a plain link.
     const [isTabBlocked, setIsTabBlocked] = useState(false)
+    // Updates from the test-case tab.
+    const [isTabClosed, setIsTabClosed] = useState(false)
+    const [isPublished, setIsPublished] = useState(false)
+
+    const { postMessage } = useTestCasesChannel(questionId, (message) => {
+        if (message.type === TEST_CASES_MESSAGE_TYPES.TESTS_COMMITTED) {
+            setIsPublished(true)
+            setExistingSession(null)
+        } else if (message.type === TEST_CASES_MESSAGE_TYPES.TAB_CLOSED) {
+            setIsTabClosed(true)
+        }
+    })
 
     const goToTestCasesTab = (tab: Window | null) => {
         if (tab) {
             showTestCasesTab(tab, testCasesUrl)
             setIsTabBlocked(false)
+            setIsTabClosed(false)
         } else {
             setIsTabBlocked(true)
         }
@@ -133,9 +145,13 @@ export default function TestUploadLauncher({
                         Question saved
                     </p>
                     <p className="text-sm text-muted-foreground">
-                        {session
-                            ? `Add the ${session.testCount} test cases in the test-case tab. Nothing goes live until you publish them there. The session stays open until ${formatTestUploadExpiry(session.expiresAt)}.`
-                            : 'Next, add its test cases one at a time. They open in a new tab.'}
+                        {isPublished
+                            ? 'Its test cases are published and live. You can close this dialog.'
+                            : session && isTabClosed
+                              ? `The test-case tab was closed. Saved test cases are kept until ${formatTestUploadExpiry(session.expiresAt)}. Open the tab again to continue.`
+                              : session
+                                ? `Add the ${session.testCount} test cases in the test-case tab. Nothing goes live until you publish them there. The session stays open until ${formatTestUploadExpiry(session.expiresAt)}.`
+                                : 'Next, add its test cases one at a time. They open in a new tab.'}
                     </p>
                 </div>
             </div>
@@ -191,7 +207,7 @@ export default function TestUploadLauncher({
                 <Button type="button" variant="outline" onClick={onClose}>
                     Close
                 </Button>
-                {!existingSession && (
+                {!existingSession && !isPublished && (
                     <Button
                         type="button"
                         disabled={loading}

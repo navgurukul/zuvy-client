@@ -16,3 +16,10 @@ export const getUserInitials = (name: string | undefined): string => {
     }
     return 'JD' // fallback
 }
+
+// Show a size in bytes in a readable way, e.g. 512 B, 4.2 KB, 1.35 MB
+export const formatBytes = (bytes: number): string => {
+    if (bytes < 1024) return `${bytes} B`
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}

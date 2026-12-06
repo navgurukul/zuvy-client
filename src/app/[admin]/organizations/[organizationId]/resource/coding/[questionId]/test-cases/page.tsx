@@ -1,37 +1,112 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
-import { AlertTriangle, CheckCircle2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock } from 'lucide-react'
 import MaxWidthWrapper from '@/components/MaxWidthWrapper'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
+import { toast } from '@/components/ui/use-toast'
 import { useOpenTestUploadSession } from '@/app/[admin]/hooks/useOpenTestUploadSession'
+import { useOpenTestUpload } from '@/app/[admin]/hooks/useOpenTestUpload'
+import { useCommitTestUpload } from '@/app/[admin]/hooks/useCommitTestUpload'
+import { useTestUploadExpiry } from '@/app/[admin]/hooks/useTestUploadExpiry'
 import { useTestCaseEntry } from '@/app/[admin]/hooks/useTestCaseEntry'
 import { useTestCasesChannel } from '@/app/[admin]/hooks/useTestCasesChannel'
+import {
+    TestUploadApiError,
+    TestUploadCommitResult,
+    TestUploadSession,
+} from '@/app/[admin]/hooks/hookType'
 import TestCaseEntryForm from '../../../_components/TestCaseEntryForm'
 import TestCaseNavigator from '../../../_components/TestCaseNavigator'
-import { TEST_CASES_MESSAGE_TYPES } from '@/utils/adminConstants'
+import {
+    TEST_CASES_MESSAGE_TYPES,
+    TEST_UPLOAD_ERROR_CODES,
+} from '@/utils/adminConstants'
+import { formatBytes } from '@/utils/common'
 import {
     formatTestUploadExpiry,
     getTestCaseName,
 } from '@/utils/codingQuestion'
 
+/** A box with an icon and a message, used for the page's notices. */
+function Notice({
+    tone,
+    children,
+}: {
+    tone: 'error' | 'warning' | 'success'
+    children: React.ReactNode
+}) {
+    const Icon =
+        tone === 'success' ? CheckCircle2 : tone === 'warning' ? Clock : AlertTriangle
+    return (
+        <div
+            role={tone === 'error' ? 'alert' : 'status'}
+            className="flex items-start gap-3 rounded-md border border-border p-3 text-left text-sm"
+        >
+            <Icon
+                size={18}
+                className={
+                    tone === 'success'
+                        ? 'mt-0.5 shrink-0 text-success'
+                        : tone === 'warning'
+                          ? 'mt-0.5 shrink-0 text-warning'
+                          : 'mt-0.5 shrink-0 text-destructive'
+                }
+            />
+            <div className="space-y-2 text-foreground">{children}</div>
+        </div>
+    )
+}
+
 /**
  * The separate page (opened in its own tab) where an admin adds a coding
- * question's test cases, one at a time. It always loads the open session from
- * the server, so it works after a refresh or when the tab is reopened.
+ * question's test cases, one at a time, and then publishes them together.
+ *
+ * The server is the source of truth: the page loads the open session when it
+ * opens, after each save, and when another tab says the session changed. So it
+ * can always be refreshed or reopened.
  */
 export default function CodingTestCasesPage() {
     const { questionId: questionIdParam } = useParams()
     const questionId = Number(questionIdParam)
     const { session, loading, error, refetch } =
         useOpenTestUploadSession(questionId)
+    const { isExpired, isExpiringSoon } = useTestUploadExpiry(session?.expiresAt)
+    const { openTestUpload, loading: startingSession } = useOpenTestUpload()
+    const { commitTestUpload, committing } = useCommitTestUpload(questionId)
+
+    // The last session seen on this page. If it ends, its setup is used to start a new one.
+    const lastSessionRef = useRef<TestUploadSession | null>(null)
+    if (session) lastSessionRef.current = session
+
+    const [publishResult, setPublishResult] =
+        useState<TestUploadCommitResult | null>(null)
+    const [publishError, setPublishError] = useState<string | null>(null)
+    const [closeTabMessage, setCloseTabMessage] = useState<string | null>(null)
+
+    // The server says the session no longer accepts files.
+    const handleSessionEnded = useCallback(
+        (endedError: TestUploadApiError) => {
+            // After expiry, keep the session on screen so the admin can start again with its values.
+            if (isExpired) return
+            toast.error({
+                title: 'This test session has ended',
+                description: endedError.message,
+            })
+            refetch()
+        },
+        [isExpired, refetch]
+    )
+
     const entry = useTestCaseEntry({
         questionId,
         session,
         refetchSession: refetch,
+        isExpired,
+        onSessionEnded: handleSessionEnded,
     })
 
     // Another tab opened or replaced this question's session: reload it.
@@ -44,12 +119,16 @@ export default function CodingTestCasesPage() {
         }
     })
 
-    // When the tab closes: warn if typed values are not saved yet, and tell the
-    // coding question tab (best effort; `beforeunload` does not always run).
+    // A session changed from another device is not checked for here. If it was
+    // discarded or replaced, the server rejects the next save, and the page then
+    // shows that the session ended. This avoids extra requests.
+
+    // When the tab closes: warn if typed values are not saved yet; otherwise tell
+    // the coding question tab (best effort; `beforeunload` does not always run).
     const { hasUnsavedChanges, saving } = entry
     useEffect(() => {
         const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-            if (hasUnsavedChanges || saving) {
+            if (!publishResult && (hasUnsavedChanges || saving || committing)) {
                 // Ask the browser to confirm; the admin may still stay on the page.
                 event.preventDefault()
                 event.returnValue = ''
@@ -60,75 +139,243 @@ export default function CodingTestCasesPage() {
         window.addEventListener('beforeunload', handleBeforeUnload)
         return () =>
             window.removeEventListener('beforeunload', handleBeforeUnload)
-    }, [postMessage, session?.uploadId, hasUnsavedChanges, saving])
+    }, [postMessage, session?.uploadId, hasUnsavedChanges, saving, committing, publishResult])
 
-    const renderSession = () => {
-        if (!session) return null
+    /** Starts a new session with the same setup, keeping the values on this page. */
+    const startNewSession = async () => {
+        const previous = lastSessionRef.current
+        if (!previous) return
+        await entry.keepValuesForNextSession()
+        const result = await openTestUpload(questionId, {
+            inputs: previous.signature.inputs,
+            output: previous.signature.output,
+            testCount: previous.testCount,
+            baseVersion: previous.baseVersion,
+        })
+        if (result.status === 'opened') {
+            postMessage(
+                TEST_CASES_MESSAGE_TYPES.SESSION_OPENED,
+                result.session.uploadId
+            )
+            toast.success({
+                title: 'New session started',
+                description:
+                    'The values from this page are filled in. Save each test case again.',
+            })
+        } else if (result.status === 'in-progress') {
+            toast.info({
+                title: 'Another session is already open',
+                description: 'Showing that session instead.',
+            })
+        } else {
+            toast.error({
+                title: 'Could not start a new session',
+                description: result.error.message,
+            })
+            return
+        }
+        refetch()
+    }
+
+    const handlePublish = async () => {
+        if (!session) return
+        setPublishError(null)
+        const { result, error: commitError } = await commitTestUpload(
+            session.uploadId,
+            session.baseVersion
+        )
+        if (result) {
+            setPublishResult(result)
+            postMessage(TEST_CASES_MESSAGE_TYPES.TESTS_COMMITTED, session.uploadId)
+            return
+        }
+        if (!commitError) return
+
+        switch (commitError.errorCode) {
+            case TEST_UPLOAD_ERROR_CODES.UPLOAD_CLOSED:
+            case TEST_UPLOAD_ERROR_CODES.UPLOAD_NOT_FOUND:
+                handleSessionEnded(commitError)
+                return
+            case TEST_UPLOAD_ERROR_CODES.VERSION_CONFLICT:
+                setPublishError(
+                    `The live test cases changed after this session started. ${commitError.message} Discard this session from the coding question and start again.`
+                )
+                return
+            default:
+                // Nothing was published. Reload in case the saved files changed.
+                setPublishError(
+                    `Could not publish: ${commitError.message} Nothing was published, and your saved test cases are kept. Try again.`
+                )
+                refetch({ silent: true })
+        }
+    }
+
+    const closeTab = () => {
+        window.close()
+        // Browsers only let a page close tabs it opened itself.
+        window.setTimeout(
+            () => setCloseTabMessage('You can close this tab now.'),
+            300
+        )
+    }
+
+    const renderPublished = (result: TestUploadCommitResult) => (
+        <div className="space-y-4 rounded-lg border border-border bg-card p-4 text-left sm:p-6">
+            <Notice tone="success">
+                <p className="font-semibold">Test cases published</p>
+                <p className="text-muted-foreground">
+                    All {result.testCount} test cases are live now (version{' '}
+                    {result.version}). The coding question page refreshes by
+                    itself.
+                </p>
+            </Notice>
+            <ul className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+                {result.tests.map((test) => (
+                    <li
+                        key={test.name}
+                        className="rounded-md border border-border px-3 py-2"
+                    >
+                        <span className="font-semibold text-foreground">
+                            {test.name}
+                        </span>
+                        <span className="block text-xs text-muted-foreground">
+                            in {formatBytes(test.inBytes)} · out{' '}
+                            {formatBytes(test.outBytes)}
+                        </span>
+                    </li>
+                ))}
+            </ul>
+            <div className="flex items-center gap-3">
+                <Button type="button" onClick={closeTab}>
+                    Close this tab
+                </Button>
+                {closeTabMessage && (
+                    <span className="text-sm text-muted-foreground">
+                        {closeTabMessage}
+                    </span>
+                )}
+            </div>
+        </div>
+    )
+
+    const renderEnded = () => (
+        <div className="space-y-3 rounded-lg border border-border bg-card p-4 text-left">
+            <p className="font-semibold text-foreground">
+                {lastSessionRef.current
+                    ? 'This test session has ended'
+                    : 'No open test session'}
+            </p>
+            <p className="text-sm text-muted-foreground">
+                {lastSessionRef.current
+                    ? 'It was published, discarded or replaced somewhere else, or it expired. Nothing from it is live unless it was published.'
+                    : 'This question has no open session. It may have been published, discarded or expired after 24 hours. Start a new one from the coding question.'}
+            </p>
+            {lastSessionRef.current && (
+                <Button
+                    type="button"
+                    variant="outline"
+                    onClick={startNewSession}
+                    disabled={startingSession}
+                >
+                    {startingSession ? 'Starting...' : 'Start a new session'}
+                </Button>
+            )}
+        </div>
+    )
+
+    const renderSession = (openSession: TestUploadSession) => {
         const { currentTest } = entry
-        const inputs = session.signature.inputs
+        const allSaved = entry.savedCount === openSession.testCount
+        const canPublish =
+            allSaved &&
+            !entry.hasChangedTests &&
+            !entry.saving &&
+            !entry.loadingTest &&
+            !isExpired &&
+            !committing
 
         // "Save" on the last test case still to be saved; otherwise "Save and Proceed".
         const isLastToSave =
             currentTest !== null &&
-            Array.from({ length: session.testCount }, (_, index) => index + 1)
+            Array.from({ length: openSession.testCount }, (_, index) => index + 1)
                 .filter((testNumber) => testNumber !== currentTest)
                 .every((testNumber) => entry.getStatus(testNumber) === 'saved')
 
         return (
             <div className="space-y-6 rounded-lg border border-border bg-card p-4 text-left sm:p-6">
+                {isExpired ? (
+                    <Notice tone="error">
+                        <p>
+                            This session expired at{' '}
+                            {formatTestUploadExpiry(openSession.expiresAt)}. Its
+                            test cases can no longer be saved or published.
+                            Start a new session to save them again. The values on
+                            this page are filled in for you.
+                        </p>
+                        <Button
+                            type="button"
+                            size="sm"
+                            onClick={startNewSession}
+                            disabled={startingSession}
+                        >
+                            {startingSession ? 'Starting...' : 'Start a new session'}
+                        </Button>
+                    </Notice>
+                ) : isExpiringSoon ? (
+                    <Notice tone="warning">
+                        <p>
+                            This session closes at{' '}
+                            {formatTestUploadExpiry(openSession.expiresAt)}. Save
+                            and publish before then, or the saved test cases are
+                            discarded.
+                        </p>
+                    </Notice>
+                ) : null}
+
                 <div className="space-y-2">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <h2 className="text-xl font-semibold text-foreground">
                             {currentTest === null
                                 ? 'All test cases are saved'
-                                : `Test case ${getTestCaseName(currentTest)} of ${session.testCount}`}
+                                : `Test case ${getTestCaseName(currentTest)} of ${openSession.testCount}`}
                         </h2>
                         <span className="text-sm text-muted-foreground">
-                            {entry.savedCount} of {session.testCount} saved
+                            {entry.savedCount} of {openSession.testCount} saved
                         </span>
                     </div>
                     <Progress
-                        value={(entry.savedCount / session.testCount) * 100}
+                        value={(entry.savedCount / openSession.testCount) * 100}
                     />
                     <p className="text-xs text-muted-foreground">
                         Session open until{' '}
-                        {formatTestUploadExpiry(session.expiresAt)}.
+                        {formatTestUploadExpiry(openSession.expiresAt)}.
                     </p>
                 </div>
 
                 <TestCaseNavigator
-                    testCount={session.testCount}
+                    testCount={openSession.testCount}
                     currentTest={currentTest}
                     getStatus={entry.getStatus}
                     canOpen={entry.canOpen}
                     onOpen={entry.openTest}
-                    disabled={entry.saving || entry.loadingTest}
+                    disabled={entry.saving || entry.loadingTest || committing}
                 />
 
                 {entry.saveError && (
-                    <div
-                        role="alert"
-                        className="flex items-start gap-2 rounded-md border border-destructive p-3 text-sm text-destructive"
-                    >
-                        <AlertTriangle size={18} className="mt-0.5 shrink-0" />
-                        <span>{entry.saveError}</span>
-                    </div>
+                    <Notice tone="error">
+                        <p>{entry.saveError}</p>
+                    </Notice>
                 )}
 
                 {entry.loadingTest ? (
                     <Spinner className="text-primary" />
                 ) : currentTest === null ? (
-                    <div className="flex items-start gap-3">
-                        <CheckCircle2
-                            size={20}
-                            className="mt-0.5 shrink-0 text-success"
-                        />
-                        <p className="text-sm text-muted-foreground">
-                            All {session.testCount} test cases are saved in this
-                            session. They are not live yet. You can open any test
-                            case above to check or correct it.
-                        </p>
-                    </div>
+                    <p className="text-sm text-muted-foreground">
+                        All {openSession.testCount} test cases are saved in this
+                        session, but they are not live yet. Publish them to make
+                        them live together, or open any test case above to check
+                        or correct it first.
+                    </p>
                 ) : (
                     <>
                         <p className="text-sm text-muted-foreground">
@@ -136,12 +383,12 @@ export default function CodingTestCasesPage() {
                             line; lists and objects are written as JSON.
                         </p>
                         <TestCaseEntryForm
-                            inputs={inputs}
-                            outputType={session.signature.output}
+                            inputs={openSession.signature.inputs}
+                            outputType={openSession.signature.output}
                             values={entry.currentValues}
                             fieldErrors={entry.fieldErrors}
                             onChange={entry.updateValue}
-                            disabled={entry.saving}
+                            disabled={entry.saving || isExpired || committing}
                         />
                         <div className="flex flex-wrap justify-between gap-2">
                             <Button
@@ -159,7 +406,7 @@ export default function CodingTestCasesPage() {
                             <Button
                                 type="button"
                                 onClick={entry.saveCurrentTest}
-                                disabled={entry.saving}
+                                disabled={entry.saving || isExpired || committing}
                             >
                                 {entry.saving
                                     ? 'Saving...'
@@ -170,9 +417,57 @@ export default function CodingTestCasesPage() {
                         </div>
                     </>
                 )}
+
+                {publishError && (
+                    <Notice tone="error">
+                        <p>{publishError}</p>
+                    </Notice>
+                )}
+
+                {/* Publishing is allowed only when every test case is saved and none was edited since. */}
+                <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
+                    {!canPublish && !isExpired && (
+                        <span className="text-sm text-muted-foreground">
+                            {entry.hasChangedTests
+                                ? 'Save the changed test cases before publishing.'
+                                : `Save all ${openSession.testCount} test cases to publish them.`}
+                        </span>
+                    )}
+                    <Button
+                        type="button"
+                        onClick={handlePublish}
+                        disabled={!canPublish}
+                    >
+                        {committing ? 'Publishing...' : 'Publish test cases'}
+                    </Button>
+                </div>
             </div>
         )
     }
+
+    const renderContent = () => {
+        if (publishResult) return renderPublished(publishResult)
+        if (loading) return <Spinner className="text-primary" />
+        if (error) {
+            return (
+                <Notice tone="error">
+                    <p>{error.message}</p>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => refetch()}
+                    >
+                        Try again
+                    </Button>
+                </Notice>
+            )
+        }
+        if (!session) return renderEnded()
+        return renderSession(session)
+    }
+
+    const shownSession = session ?? lastSessionRef.current
 
     return (
         <MaxWidthWrapper className="py-6">
@@ -181,49 +476,14 @@ export default function CodingTestCasesPage() {
                     Add test cases
                 </h1>
                 <p className="text-sm text-muted-foreground">
-                    {session
-                        ? `${session.signature.inputs.length} input${session.signature.inputs.length > 1 ? 's' : ''} · output: ${session.signature.output} · ${session.testCount} test cases. `
+                    {shownSession
+                        ? `${shownSession.signature.inputs.length} input${shownSession.signature.inputs.length > 1 ? 's' : ''} · output: ${shownSession.signature.output} · ${shownSession.testCount} test cases. `
                         : ''}
                     Nothing goes live until every test case is saved and you
                     publish them together.
                 </p>
             </div>
-
-            {loading ? (
-                <Spinner className="text-primary" />
-            ) : error ? (
-                <div className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 text-left">
-                    <AlertTriangle
-                        size={20}
-                        className="mt-0.5 shrink-0 text-destructive"
-                    />
-                    <div className="space-y-3">
-                        <p className="text-sm text-foreground">
-                            {error.message}
-                        </p>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => refetch()}
-                        >
-                            Try again
-                        </Button>
-                    </div>
-                </div>
-            ) : !session ? (
-                <div className="rounded-lg border border-border bg-card p-4 text-left">
-                    <p className="font-semibold text-foreground">
-                        No open test session
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                        This question has no open session. It may have been
-                        published, discarded or expired after 24 hours. Start a
-                        new one from the coding question.
-                    </p>
-                </div>
-            ) : (
-                renderSession()
-            )}
+            {renderContent()}
         </MaxWidthWrapper>
     )
 }

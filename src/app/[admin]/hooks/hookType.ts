@@ -379,6 +379,33 @@ export interface UseTestUploadFilesReturn {
   readTestFile: (uploadId: string, fileName: string) => Promise<ReadTestFileResult>;
 }
 
+/** What the commit returns: the new live version and its test names (01, 02, ...). */
+export interface TestUploadCommitResult {
+  version: number;
+  testSetId: number;
+  previousVersion: number | null;
+  testCount: number;
+  totalBytes: number;
+  tests: Array<{ name: string; inBytes: number; outBytes: number }>;
+}
+
+export type CommitTestUploadResult =
+  | { result: TestUploadCommitResult; error?: undefined }
+  | { result?: undefined; error: TestUploadApiError };
+
+export interface UseCommitTestUploadReturn {
+  /** Publishes every test case in the session together. Safe to retry: a repeated commit returns the same version. */
+  commitTestUpload: (uploadId: string, baseVersion: number | null) => Promise<CommitTestUploadResult>;
+  committing: boolean;
+}
+
+export interface UseTestUploadExpiryReturn {
+  /** True once the session's expiry time has passed. */
+  isExpired: boolean;
+  /** True in the last hour before expiry. */
+  isExpiringSoon: boolean;
+}
+
 /**
  * State of one test case on the entry page:
  * - 'saved': both files are saved in the session.
@@ -403,6 +430,14 @@ export interface UseTestCaseEntryReturn {
   loadingTest: boolean;
   /** True when typed values would be lost by closing the tab. */
   hasUnsavedChanges: boolean;
+  /** True when a saved test case was edited and must be saved again before publishing. */
+  hasChangedTests: boolean;
+  /**
+   * Keeps the values on this page for the next session. Call it just before
+   * starting a new session (for example after this one expired), so the admin
+   * only has to save them again instead of typing them again.
+   */
+  keepValuesForNextSession: () => Promise<void>;
   getStatus: (testNumber: number) => TestCaseStatus;
   /** Going back is always allowed; going ahead only after every earlier test case is saved. */
   canOpen: (testNumber: number) => boolean;

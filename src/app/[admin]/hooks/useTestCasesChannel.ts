@@ -13,6 +13,8 @@ const isChannelSupported = () =>
  * the tab crashed), so always reload real state from the server.
  *
  * @param questionId Only messages about this question are passed to `onMessage`.
+ *   Pass null to hear about every question (the coding list does this); a hook
+ *   with null cannot send messages.
  * @param onMessage Called for each message from another tab about this question.
  */
 export const useTestCasesChannel = (
@@ -29,13 +31,16 @@ export const useTestCasesChannel = (
     )
 
     useEffect(() => {
-        if (!questionId || !isChannelSupported()) return
+        if (!isChannelSupported()) return
 
         const channel = new BroadcastChannel(TEST_CASES_CHANNEL_NAME)
         channel.onmessage = (event: MessageEvent<TestCasesChannelMessage>) => {
             const message = event.data
+            const isForThisQuestion =
+                questionId === null || message?.questionId === questionId
             if (
-                message?.questionId === questionId &&
+                message &&
+                isForThisQuestion &&
                 message.senderId !== senderIdRef.current
             ) {
                 onMessageRef.current?.(message)

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { toast } from '@/components/ui/use-toast'
 import {
     TEST_FILE_KINDS,
     TEST_UPLOAD_ERROR_CODES,
@@ -36,6 +35,10 @@ interface UseTestCaseEntryOptions {
     refetchSession: (options?: {
         silent?: boolean
     }) => Promise<TestUploadSession | null>
+    /** When true (the session expired), nothing can be saved. */
+    isExpired: boolean
+    /** Called when the server says the session no longer accepts files. */
+    onSessionEnded: (error: TestUploadApiError) => void
 }
 
 /**
@@ -50,11 +53,15 @@ interface UseTestCaseEntryOptions {
  * - A saved test case that is edited again becomes 'changed' and must be saved
  *   again before the admin can move past it.
  * - Saved files stay in the session (not live) until the session is committed.
+ * - On load (or after a refresh, or reopening the tab) it starts at the first
+ *   test case missing a file, and fills in any file of it that is already saved.
  */
 export const useTestCaseEntry = ({
     questionId,
     session,
     refetchSession,
+    isExpired,
+    onSessionEnded,
 }: UseTestCaseEntryOptions): UseTestCaseEntryReturn => {
     const { uploadTestFile, readTestFile } = useTestUploadFiles(questionId)
 
@@ -86,23 +93,8 @@ export const useTestCaseEntry = ({
     // The text of each file last uploaded from this tab. On a retry, a file that
     // is already saved with the same text is not sent again.
     const uploadedTextRef = useRef<Record<string, string>>({})
-
-    // A new session (first load, or replaced from another tab): start again at
-    // the first test case that is not saved yet.
-    useEffect(() => {
-        setDrafts({})
-        setSavedValues({})
-        setFieldErrors({})
-        setSaveError(null)
-        uploadedTextRef.current = {}
-        setCurrentTest(
-            session
-                ? getFirstUnsavedTestNumber(session.files, session.testCount)
-                : null
-        )
-        // Only a different session should reset the page, not every refresh of it.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [uploadId])
+    // Values kept from the previous session (see keepValuesForNextSession).
+    const carryOverRef = useRef<Record<number, string[]> | null>(null)
 
     const emptyValues = useCallback(
         () => Array<string>(fieldTypes.length).fill(''),
@@ -143,44 +135,37 @@ export const useTestCaseEntry = ({
         [currentTest, getStatus]
     )
 
-    /** Shows the message for a session that ended, and reloads it from the server. */
-    const handleSessionEnded = useCallback(
-        (error: TestUploadApiError) => {
-            toast.error({
-                title: 'This test session has ended',
-                description: error.message,
-            })
-            refetchSession()
-        },
-        [refetchSession]
-    )
-
-    const openTest = useCallback(
-        async (testNumber: number) => {
-            if (saving || loadingTest || !uploadId || !canOpen(testNumber)) return
-            setFieldErrors({})
-            setSaveError(null)
-
-            // Values are already on this page, or there is nothing saved to load.
-            if (drafts[testNumber] || !isTestCaseSaved(files, testNumber)) {
+    /**
+     * Shows a test case, loading whatever files of it are saved in the session.
+     * A test case with only one of its two files saved (for example if the tab
+     * closed between the two uploads) is filled in with that file's values.
+     */
+    const loadTest = useCallback(
+        async (
+            testNumber: number,
+            sessionUploadId: string,
+            sessionFiles: Record<string, unknown>
+        ) => {
+            const inName = getTestFileName(testNumber, TEST_FILE_KINDS.INPUT)
+            const outName = getTestFileName(testNumber, TEST_FILE_KINDS.OUTPUT)
+            const hasIn = Boolean(sessionFiles[inName])
+            const hasOut = Boolean(sessionFiles[outName])
+            if (!hasIn && !hasOut) {
                 setCurrentTest(testNumber)
                 return
             }
 
-            // Load the saved files so the admin can check or correct them.
             setLoadingTest(true)
-            const inName = getTestFileName(testNumber, TEST_FILE_KINDS.INPUT)
-            const outName = getTestFileName(testNumber, TEST_FILE_KINDS.OUTPUT)
             const [inFile, outFile] = await Promise.all([
-                readTestFile(uploadId, inName),
-                readTestFile(uploadId, outName),
+                hasIn ? readTestFile(sessionUploadId, inName) : null,
+                hasOut ? readTestFile(sessionUploadId, outName) : null,
             ])
             setLoadingTest(false)
 
-            const error = inFile.error ?? outFile.error
+            const error = inFile?.error ?? outFile?.error
             if (error) {
                 if (error.errorCode && SESSION_ENDED_CODES.includes(error.errorCode)) {
-                    handleSessionEnded(error)
+                    onSessionEnded(error)
                     return
                 }
                 setSaveError(
@@ -189,32 +174,103 @@ export const useTestCaseEntry = ({
                 return
             }
 
-            const inputValues = splitInputFileText(inFile.text ?? '')
+            const inputValues = inFile?.text
+                ? splitInputFileText(inFile.text)
+                : []
             const values = [
                 ...Array.from(
                     { length: inputCount },
                     (_, index) => inputValues[index] ?? ''
                 ),
-                outFile.text ?? '',
+                outFile?.text ?? '',
             ]
-            uploadedTextRef.current[inName] = inFile.text ?? ''
-            uploadedTextRef.current[outName] = outFile.text ?? ''
-            setSavedValues((previous) => ({ ...previous, [testNumber]: values }))
+            if (inFile?.text !== undefined) uploadedTextRef.current[inName] = inFile.text
+            if (outFile?.text !== undefined) uploadedTextRef.current[outName] = outFile.text
+            // Only a complete test case counts as saved; a half-saved one stays 'unsaved'.
+            if (hasIn && hasOut) {
+                setSavedValues((previous) => ({ ...previous, [testNumber]: values }))
+            }
             setDrafts((previous) => ({ ...previous, [testNumber]: values }))
             setCurrentTest(testNumber)
         },
-        [
-            saving,
-            loadingTest,
-            uploadId,
-            canOpen,
-            drafts,
-            files,
-            readTestFile,
-            inputCount,
-            handleSessionEnded,
-        ]
+        [readTestFile, inputCount, onSessionEnded]
     )
+
+    // A new session (first load, replaced from another tab, or started again
+    // after expiry): start at the first test case that is not saved yet.
+    useEffect(() => {
+        // The session ended: keep the values in memory, so they can be carried
+        // into a new session if the admin starts one (keepValuesForNextSession).
+        if (!session) {
+            setCurrentTest(null)
+            return
+        }
+
+        setSavedValues({})
+        setFieldErrors({})
+        setSaveError(null)
+        uploadedTextRef.current = {}
+        // Values kept from the previous session become unsaved drafts in this one.
+        setDrafts(carryOverRef.current ?? {})
+        const keptValues = carryOverRef.current
+        carryOverRef.current = null
+
+        const firstUnsaved = getFirstUnsavedTestNumber(
+            session.files,
+            session.testCount
+        )
+        if (firstUnsaved === null) {
+            setCurrentTest(null)
+        } else if (keptValues?.[firstUnsaved]) {
+            setCurrentTest(firstUnsaved)
+        } else {
+            loadTest(firstUnsaved, session.uploadId, session.files)
+        }
+        // Only a different session should reset the page, not every refresh of it.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [uploadId])
+
+    const openTest = useCallback(
+        async (testNumber: number) => {
+            if (saving || loadingTest || !uploadId || !canOpen(testNumber)) return
+            setFieldErrors({})
+            setSaveError(null)
+
+            // Values are already on this page: just show them.
+            if (drafts[testNumber]) {
+                setCurrentTest(testNumber)
+                return
+            }
+            await loadTest(testNumber, uploadId, files)
+        },
+        [saving, loadingTest, uploadId, canOpen, drafts, files, loadTest]
+    )
+
+    const keepValuesForNextSession = useCallback(async () => {
+        const kept: Record<number, string[]> = { ...savedValues, ...drafts }
+        // Saved test cases never opened on this page are read from the old
+        // session. The server still serves its files for a while after it
+        // expires; any that can no longer be read are skipped.
+        if (uploadId) {
+            for (let testNumber = 1; testNumber <= testCount; testNumber++) {
+                if (kept[testNumber] || !isTestCaseSaved(files, testNumber)) continue
+                const [inFile, outFile] = await Promise.all([
+                    readTestFile(uploadId, getTestFileName(testNumber, TEST_FILE_KINDS.INPUT)),
+                    readTestFile(uploadId, getTestFileName(testNumber, TEST_FILE_KINDS.OUTPUT)),
+                ])
+                if (inFile.text === undefined || outFile.text === undefined) continue
+                const inputValues = splitInputFileText(inFile.text)
+                kept[testNumber] = [
+                    ...Array.from(
+                        { length: inputCount },
+                        (_, index) => inputValues[index] ?? ''
+                    ),
+                    outFile.text,
+                ]
+            }
+        }
+        carryOverRef.current = kept
+    }, [savedValues, drafts, uploadId, testCount, files, readTestFile, inputCount])
 
     const updateValue = useCallback(
         (fieldIndex: number, value: string) => {
@@ -260,7 +316,7 @@ export const useTestCaseEntry = ({
     )
 
     const saveCurrentTest = useCallback(async () => {
-        if (currentTest === null || !uploadId || saving) return
+        if (currentTest === null || !uploadId || saving || isExpired) return
         const testNumber = currentTest
         const values = valuesOf(testNumber)
 
@@ -308,7 +364,7 @@ export const useTestCaseEntry = ({
             if (error) {
                 setSaving(false)
                 if (error.errorCode && SESSION_ENDED_CODES.includes(error.errorCode)) {
-                    handleSessionEnded(error)
+                    onSessionEnded(error)
                 } else {
                     showUploadError(error, upload.kind, testNumber)
                 }
@@ -333,20 +389,28 @@ export const useTestCaseEntry = ({
                 break
             }
         }
-        setCurrentTest(nextTest)
+        if (nextTest !== null && !drafts[nextTest]) {
+            // It may have one file saved already; load it.
+            await loadTest(nextTest, uploadId, freshSession.files)
+        } else {
+            setCurrentTest(nextTest)
+        }
     }, [
         currentTest,
         uploadId,
         saving,
+        isExpired,
         valuesOf,
         fieldTypes,
         inputCount,
         files,
         uploadTestFile,
-        handleSessionEnded,
+        onSessionEnded,
         showUploadError,
         refetchSession,
         isChanged,
+        drafts,
+        loadTest,
     ])
 
     const currentValues = currentTest === null ? [] : valuesOf(currentTest)
@@ -372,6 +436,10 @@ export const useTestCaseEntry = ({
         saving,
         loadingTest,
         hasUnsavedChanges,
+        hasChangedTests: Object.keys(drafts).some((testNumber) =>
+            isChanged(Number(testNumber))
+        ),
+        keepValuesForNextSession,
         getStatus,
         canOpen,
         openTest,
