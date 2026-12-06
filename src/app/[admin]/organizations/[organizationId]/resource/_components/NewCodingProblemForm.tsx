@@ -1,8 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import * as z from 'zod'
-import { FieldErrors, useFieldArray, useForm } from 'react-hook-form'
+import { useFieldArray, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import {
     Form,
@@ -26,23 +26,29 @@ import { Textarea } from '@/components/ui/textarea'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Plus, Trash2 } from 'lucide-react'
+import { Lock, Plus, Trash2 } from 'lucide-react'
 import { NewCodingProblemFormProps } from './adminResourceComponentType'
 import TestUploadLauncher from './TestUploadLauncher'
 import { useCreateCodingQuestion } from '@/app/[admin]/hooks/useCreateCodingQuestion'
-import { CodingTestPlan } from '@/app/[admin]/hooks/hookType'
+import { useEditCodingQuestion } from '@/app/[admin]/hooks/useEditCodingQuestion'
+import { CodingQuestionDetails } from '@/app/[admin]/hooks/hookType'
 import { useParams } from 'next/navigation'
 import {
+    areSameCodingDetails,
     getNextInputName,
+    parseTestPlan,
     sanitizeTestCountInput,
     testSetupSchemaShape,
+    toCodingQuestionDetails,
 } from '@/utils/codingQuestion'
 import {
     CODING_DATA_TYPES,
+    CODING_DETAIL_FIELDS,
     MAX_TEST_CASES,
     MAX_TEST_INPUTS,
     MIN_TEST_CASES,
     MIN_TEST_INPUTS,
+    TEST_SETUP_FIELDS,
 } from '@/utils/adminConstants'
 
 const noSpecialCharacters = /^[a-zA-Z0-9\s]*$/
@@ -77,15 +83,6 @@ const formSchema = z.object({
 
 type FormValues = z.infer<typeof formSchema>
 
-/** Fields shown on the Details tab, used to open that tab when one of them is invalid. */
-const DETAIL_FIELDS: ReadonlyArray<keyof FormValues> = [
-    'title',
-    'problemStatement',
-    'constraints',
-    'difficulty',
-    'topics',
-]
-
 const DEFAULT_VALUES: FormValues = {
     title: '',
     problemStatement: '',
@@ -107,19 +104,26 @@ export default function NewCodingProblemForm({
     offset,
     position,
 }: NewCodingProblemFormProps) {
-    const { createQuestion, loading } = useCreateCodingQuestion()
+    const { createQuestion, loading: creating } = useCreateCodingQuestion()
+    const { editQuestion, loading: updating } = useEditCodingQuestion()
     const { organizationId } = useParams()
     const orgId = Number(organizationId)
     const [activeTab, setActiveTab] = useState('details')
 
-    // Set once the question is saved. The ID and the chosen test setup are passed
-    // to TestUploadLauncher, which opens the test upload session for this question.
-    const [createdQuestion, setCreatedQuestion] = useState<{
+    // Set once the Details tab is saved: the question's ID and the details as
+    // last saved. Saving again updates this question instead of creating a new one.
+    const [savedQuestion, setSavedQuestion] = useState<{
         id: number
-        testPlan: CodingTestPlan
+        details: CodingQuestionDetails
     } | null>(null)
-    // After saving, the form becomes read-only so the same question cannot be created twice.
-    const isLocked = createdQuestion !== null
+    // True once a test session is open. Its setup is fixed from then on.
+    const [isSessionStarted, setIsSessionStarted] = useState(false)
+    const isSaving = creating || updating
+    // True from the moment Save is clicked until the request finishes.
+    const savingRef = useRef(false)
+    // The test setup can be changed only after the question exists and before
+    // a session is opened for it.
+    const isSetupLocked = !savedQuestion || isSessionStarted
 
     const form = useForm<FormValues>({
         resolver: zodResolver(formSchema),
@@ -137,35 +141,9 @@ export default function NewCodingProblemForm({
         appendInput({ name: getNextInputName(usedNames), type: 'int' })
     }
 
-    // Only the question details are sent here. The test setup is used later,
-    // when the test upload session is opened.
-    const handleValidSubmit = async (values: FormValues) => {
-        const now = new Date().toISOString()
-        const created = await createQuestion({
-            title: values.title,
-            description: values.problemStatement,
-            difficulty: values.difficulty,
-            tagId: values.topics,
-            constraints: values.constraints,
-            content: {},
-            createdAt: now,
-            updatedAt: now,
-        })
-
-        // On failure the hook shows the error, and everything entered stays in the form.
-        if (!created) return
-
-        setCreatedQuestion({
-            id: created.id,
-            testPlan: {
-                inputs: values.inputs.map(({ name, type }) => ({ name, type })),
-                output: values.outputType,
-                testCount: Number(values.testCount),
-            },
-        })
-
-        // The question now exists, so show it in the list behind the dialog.
-        await filteredCodingQuestions(
+    /** Shows the new or changed question in the list behind the dialog. */
+    const refreshList = () =>
+        filteredCodingQuestions(
             setCodingQuestions,
             orgId,
             offset,
@@ -175,24 +153,77 @@ export default function NewCodingProblemForm({
             '',
             ''
         )
+
+    /**
+     * "Save" on the Details tab. Only the question details are sent, never
+     * test cases.
+     * - First save: creates the question and keeps its ID.
+     * - Later saves: update the same question, or send nothing when the
+     *   details did not change.
+     * Then it moves on to the Test Cases tab. On failure the hook shows the
+     * error, and everything entered stays in the form.
+     */
+    const handleSaveDetails = async () => {
+        // A quick second click (or Enter) must never create a second question.
+        if (savingRef.current) return
+        savingRef.current = true
+        try {
+            const isValid = await form.trigger([...CODING_DETAIL_FIELDS])
+            if (!isValid) return
+
+            const details = toCodingQuestionDetails(form.getValues())
+            const now = new Date().toISOString()
+
+            if (!savedQuestion) {
+                const created = await createQuestion({
+                    ...details,
+                    content: {},
+                    createdAt: now,
+                    updatedAt: now,
+                })
+                if (!created) return
+                setSavedQuestion({ id: created.id, details })
+            } else if (areSameCodingDetails(details, savedQuestion.details)) {
+                setActiveTab('testcases')
+                return
+            } else {
+                const updated = await editQuestion(orgId, savedQuestion.id, {
+                    ...details,
+                    content: {},
+                    updatedAt: now,
+                })
+                if (!updated) return
+                setSavedQuestion({ id: savedQuestion.id, details })
+            }
+
+            setActiveTab('testcases')
+            await refreshList()
+        } finally {
+            savingRef.current = false
+        }
     }
 
-    // Opens the tab that contains the first invalid field.
-    const handleInvalidSubmit = (errors: FieldErrors<FormValues>) => {
-        const hasDetailErrors = DETAIL_FIELDS.some((field) => errors[field])
-        setActiveTab(hasDetailErrors ? 'details' : 'testcases')
+    /**
+     * Gives the launcher the test setup when "Add Test Cases" is clicked. It
+     * checks the values without waiting (see parseTestPlan); when they are
+     * invalid, it asks the form to show the errors under the fields.
+     */
+    const getTestPlan = () => {
+        const values = form.getValues()
+        const testPlan = parseTestPlan(values)
+        if (!testPlan) form.trigger([...TEST_SETUP_FIELDS])
+        return testPlan
     }
-
-    const handleCreateClick = form.handleSubmit(
-        handleValidSubmit,
-        handleInvalidSubmit
-    )
 
     return (
         <main className="flex flex-col p-3 w-full h-[600px] items-center text-foreground">
             <Form {...form}>
                 <form
-                    onSubmit={handleCreateClick}
+                    // Enter in a Details field saves the details. Elsewhere it does nothing.
+                    onSubmit={(event) => {
+                        event.preventDefault()
+                        if (activeTab === 'details') handleSaveDetails()
+                    }}
                     className="w-full flex flex-col gap-4"
                 >
                     <Tabs
@@ -224,11 +255,10 @@ export default function NewCodingProblemForm({
                             </TabsTrigger>
                         </TabsList>
 
-                        {/* Details Tab */}
+                        {/* Details Tab: saved on its own with the Save button below. */}
                         <TabsContent value="details" className="mt-6">
-                            {/* A disabled fieldset makes every native field inside read-only after saving. */}
                             <fieldset
-                                disabled={isLocked}
+                                disabled={isSaving}
                                 className="min-w-0 space-y-4"
                             >
                                 <FormField
@@ -294,7 +324,7 @@ export default function NewCodingProblemForm({
                                                 <RadioGroup
                                                     onValueChange={field.onChange}
                                                     defaultValue={field.value}
-                                                    disabled={isLocked}
+                                                    disabled={isSaving}
                                                     className="flex space-y-1"
                                                 >
                                                     {(['Easy', 'Medium', 'Hard'] as const).map(
@@ -345,7 +375,7 @@ export default function NewCodingProblemForm({
                                                         )
                                                     }
                                                 }}
-                                                disabled={isLocked}
+                                                disabled={isSaving}
                                             >
                                                 <FormControl>
                                                     <SelectTrigger>
@@ -370,6 +400,34 @@ export default function NewCodingProblemForm({
                                     )}
                                 />
                             </fieldset>
+
+                            <div className="space-y-3 border-t border-border pt-4 text-left">
+                                <p className="text-sm text-muted-foreground">
+                                    {savedQuestion
+                                        ? 'The question is saved. Save changes updates its details; test cases are never changed here.'
+                                        : 'Save creates the question. You then set up its test cases on the Test Cases tab.'}
+                                </p>
+                                <div className="flex justify-end gap-2">
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        onClick={() => setIsDialogOpen(false)}
+                                    >
+                                        {savedQuestion ? 'Close' : 'Cancel'}
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        onClick={handleSaveDetails}
+                                        disabled={isSaving}
+                                    >
+                                        {isSaving
+                                            ? 'Saving...'
+                                            : savedQuestion
+                                              ? 'Save changes'
+                                              : 'Save'}
+                                    </Button>
+                                </div>
+                            </div>
                         </TabsContent>
 
                         {/* Test Cases Tab: choose the setup here; the cases themselves are added on a separate page. */}
@@ -377,8 +435,27 @@ export default function NewCodingProblemForm({
                             value="testcases"
                             className="space-y-4 mt-6 mb-12 text-left"
                         >
+                            {!savedQuestion && (
+                                <div
+                                    role="status"
+                                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted p-3"
+                                >
+                                    <p className="flex items-center gap-2 text-sm text-foreground">
+                                        <Lock size={16} className="shrink-0 text-muted-foreground" />
+                                        Save the details first. The question must exist before test cases can be added.
+                                    </p>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => setActiveTab('details')}
+                                    >
+                                        Go to Details
+                                    </Button>
+                                </div>
+                            )}
                             <fieldset
-                                disabled={isLocked}
+                                disabled={isSetupLocked}
                                 className="min-w-0 rounded-lg border border-border bg-card p-4"
                             >
                                 <h3 className="text-lg font-semibold text-foreground">
@@ -398,7 +475,7 @@ export default function NewCodingProblemForm({
                                                 <span className="text-sm font-semibold">
                                                     Input {index + 1}
                                                 </span>
-                                                {inputFields.length > MIN_TEST_INPUTS && !isLocked && (
+                                                {inputFields.length > MIN_TEST_INPUTS && !isSetupLocked && (
                                                     <Button
                                                         type="button"
                                                         variant="ghost"
@@ -443,7 +520,7 @@ export default function NewCodingProblemForm({
                                                             <Select
                                                                 value={field.value}
                                                                 onValueChange={field.onChange}
-                                                                disabled={isLocked}
+                                                                disabled={isSetupLocked}
                                                             >
                                                                 <FormControl>
                                                                     <SelectTrigger>
@@ -468,7 +545,7 @@ export default function NewCodingProblemForm({
                                 </div>
 
                                 <div className="flex items-center gap-3 mt-4">
-                                    {!isLocked && (
+                                    {!isSetupLocked && (
                                         <Button
                                             type="button"
                                             onClick={handleAddInput}
@@ -496,7 +573,7 @@ export default function NewCodingProblemForm({
                                                 <Select
                                                     value={field.value}
                                                     onValueChange={field.onChange}
-                                                    disabled={isLocked}
+                                                    disabled={isSetupLocked}
                                                 >
                                                     <FormControl>
                                                         <SelectTrigger>
@@ -546,30 +623,24 @@ export default function NewCodingProblemForm({
                                 </div>
                             </fieldset>
 
-                            {createdQuestion ? (
+                            {savedQuestion ? (
+                                // Opens the session and the test-case tab with the setup above.
                                 <TestUploadLauncher
-                                    questionId={createdQuestion.id}
-                                    testPlan={createdQuestion.testPlan}
+                                    questionId={savedQuestion.id}
+                                    getTestPlan={getTestPlan}
+                                    onSessionStarted={() => setIsSessionStarted(true)}
                                     onClose={() => setIsDialogOpen(false)}
                                 />
                             ) : (
-                                <>
-                                    <p className="text-sm text-muted-foreground">
-                                        Saving creates the question first. You then add its test cases one at a time on a separate page.
-                                    </p>
-                                    <div className="flex justify-end gap-2">
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            onClick={() => setIsDialogOpen(false)}
-                                        >
-                                            Cancel
-                                        </Button>
-                                        <Button type="submit" disabled={loading}>
-                                            {loading ? 'Creating...' : 'Create Question'}
-                                        </Button>
-                                    </div>
-                                </>
+                                <div className="flex justify-end">
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        onClick={() => setIsDialogOpen(false)}
+                                    >
+                                        Cancel
+                                    </Button>
+                                </div>
                             )}
                         </TabsContent>
                     </Tabs>

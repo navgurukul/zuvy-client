@@ -6,12 +6,14 @@ import {
 } from '@/utils/adminConstants'
 import {
     buildInputFileText,
+    getLiveValueError,
     getTestCaseSizeError,
     getTestCaseValueErrors,
     getUploadErrorFieldIndex,
     isLiveTestsOutOfDate,
     splitInputFileText,
     toTestFileValue,
+    withFieldError,
 } from '@/utils/codingQuestion'
 import { useOpenTestUpload } from './useOpenTestUpload'
 import { useTestCaseSizes } from './useTestCaseSizes'
@@ -151,13 +153,17 @@ export const useLiveTestCaseEdit = ({
             next[fieldIndex] = value
             return next
         })
-        setFieldErrors((previous) => {
-            if (!(fieldIndex in previous)) return previous
-            const next = { ...previous }
-            delete next[fieldIndex]
-            return next
-        })
+        // Typing in a field clears its error message (it is checked again shortly after).
+        setFieldErrors((previous) => withFieldError(previous, fieldIndex, null))
     }, [])
+
+    const checkValue = useCallback(
+        (fieldIndex: number, value: string) => {
+            const fieldError = getLiveValueError(fieldTypes, fieldIndex, value)
+            setFieldErrors((previous) => withFieldError(previous, fieldIndex, fieldError))
+        },
+        [fieldTypes]
+    )
 
     /** Discards a session we opened for this edit. If that fails, the caller shows the open session. */
     const discardSession = useCallback(
@@ -314,6 +320,7 @@ export const useLiveTestCaseEdit = ({
         startEdit,
         cancelEdit: resetEdit,
         updateValue,
+        checkValue,
         saveEdit,
     }
 }

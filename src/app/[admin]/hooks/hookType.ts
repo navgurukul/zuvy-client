@@ -263,6 +263,18 @@ export type CreateClassResponse = {
 // useCreateCodingQuestion
 // The question is created with its details only. Test cases are added later
 // through an upload session, so they are not part of this request.
+/**
+ * The question details saved from the Details tab, as the create and update
+ * requests expect them. Test cases are never part of these details.
+ */
+export interface CodingQuestionDetails {
+  title: string;
+  description: string;
+  difficulty: 'Easy' | 'Medium' | 'Hard';
+  tagId: number;
+  constraints: string;
+}
+
 export interface CreateCodingQuestionData {
   title: string;
   description: string;
@@ -457,6 +469,8 @@ export interface UseTestCaseEntryReturn {
   canOpen: (testNumber: number) => boolean;
   openTest: (testNumber: number) => void;
   updateValue: (fieldIndex: number, value: string) => void;
+  /** Checks one value against its type and shows or clears its message (an empty value is only reported on save). */
+  checkValue: (fieldIndex: number, value: string) => void;
   saveCurrentTest: () => void;
 }
 
@@ -588,6 +602,8 @@ export interface UseLiveTestCaseEditReturn {
   startEdit: (testName: string) => void;
   cancelEdit: () => void;
   updateValue: (fieldIndex: number, value: string) => void;
+  /** Checks one value against its type and shows or clears its message (an empty value is only reported on save). */
+  checkValue: (fieldIndex: number, value: string) => void;
   /** Saves the change and makes it live straight away (a new version). */
   saveEdit: () => void;
 }

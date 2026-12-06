@@ -16,6 +16,21 @@ export const CODING_DATA_TYPES = [
 
 export type CodingDataType = (typeof CODING_DATA_TYPES)[number]
 
+/**
+ * Names of the Details tab fields in the coding question create and edit
+ * forms. Saving on the Details tab checks only these fields.
+ */
+export const CODING_DETAIL_FIELDS = [
+    'title',
+    'problemStatement',
+    'constraints',
+    'difficulty',
+    'topics',
+] as const
+
+/** Names of the test setup fields on the create form's Test Cases tab. */
+export const TEST_SETUP_FIELDS = ['inputs', 'outputType', 'testCount'] as const
+
 /** Every coding question needs between 2 and 20 test cases. */
 export const MIN_TEST_CASES = 2
 export const MAX_TEST_CASES = 20
@@ -41,6 +56,13 @@ export const TEST_CASE_SIZE_LIMITS = {
     TOTAL_BYTES: 30 * 1024 * 1024,
 } as const
 
+/**
+ * Test files at least this big (in bytes) are gzipped before upload, so large
+ * test cases send far fewer bytes. Smaller files are sent as they are, because
+ * gzip would barely help. The server unzips them itself.
+ */
+export const TEST_UPLOAD_GZIP_MIN_BYTES = 1024
+
 /** A size meter turns amber once this share of its limit is used. */
 export const SIZE_METER_WARNING_RATIO = 0.8
 
@@ -49,6 +71,9 @@ export const SIZE_METER_WARNING_RATIO = 0.8
  * values don't slow the page down. The full value is kept and saved.
  */
 export const LARGE_VALUE_PREVIEW_CHARS = 1000
+
+/** A value is checked against its type this long after the admin stops typing (ms). */
+export const TEST_VALUE_CHECK_DELAY_MS = 600
 
 /**
  * Types written as JSON. Their values may span several lines (the server

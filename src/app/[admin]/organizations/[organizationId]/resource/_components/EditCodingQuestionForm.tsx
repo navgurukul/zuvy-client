@@ -48,9 +48,16 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useEditCodingQuestion } from '@/app/[admin]/hooks/useEditCodingQuestion'
 import { useActiveTestSet } from '@/app/[admin]/hooks/useActiveTestSet'
 import { useOpenTestUploadSession } from '@/app/[admin]/hooks/useOpenTestUploadSession'
-import { EditCodingQuestionData } from '@/app/[admin]/hooks/hookType'
+import { CodingQuestionDetails, EditCodingQuestionData } from '@/app/[admin]/hooks/hookType'
 import { useParams } from 'next/navigation'
-import { getAvailableInputTypes, removeInputFromTestCases, validateCodingInputValue } from '@/utils/codingQuestion'
+import {
+    areSameCodingDetails,
+    getAvailableInputTypes,
+    removeInputFromTestCases,
+    toCodingQuestionDetails,
+    validateCodingInputValue,
+} from '@/utils/codingQuestion'
+import { CODING_DETAIL_FIELDS } from '@/utils/adminConstants'
 import LiveTestCases from './LiveTestCases'
 
 const noSpecialCharacters = /^[a-zA-Z0-9\s]*$/
@@ -134,6 +141,8 @@ export default function EditCodingQuestionForm() {
 
     const [hasSyntaxErrors, setHasSyntaxErrors] = useState(false)
     const [activeTab, setActiveTab] = useState('details')
+    // The question details as last saved (see handleSaveDetails).
+    const savedDetailsRef = useRef<CodingQuestionDetails | null>(null)
 
     // Shared validation function for both inputs and outputs
     const validateFieldValue = (value: string, type: string) => {
@@ -555,6 +564,8 @@ export default function EditCodingQuestionForm() {
                 topics: question.tagId,
                 testCases: mappedTestCases,
             })
+            // The details as saved, so "Save changes" can skip a request when nothing changed.
+            savedDetailsRef.current = toCodingQuestionDetails(form.getValues())
         }
     }, [])
 
@@ -580,13 +591,6 @@ export default function EditCodingQuestionForm() {
             return
         }
 
-        // Uploaded test cases are changed on their own (edit and delete go live
-        // straight away), so this button only saves the question details.
-        if (usesUploadedTests) {
-            await handleEditSubmit(values)
-            return
-        }
-
         // Check if all test cases have valid inputs and outputs
         const hasEmptyValues = testCases.some(
             (testCase) => {
@@ -608,7 +612,7 @@ export default function EditCodingQuestionForm() {
     }
 
     // Update the handleEditSubmit function to remove redundant validations
-    /** Sends the update, then closes the dialog and reloads the list. */
+    /** Sends the update, then closes the dialog and reloads the list (older questions with inline test cases). */
     const saveQuestion = async (data: EditCodingQuestionData) => {
         const success = await editQuestion(orgId, editCodingQuestionId, data)
         if (success) {
@@ -618,22 +622,38 @@ export default function EditCodingQuestionForm() {
         // Error case automatically handled by hook
     }
 
-    const handleEditSubmit = async (values: z.infer<typeof formSchema>) => {
-        // Uploaded test cases: send the details only. Leaving out `testCases`
-        // tells the server to keep the question's test cases as they are.
-        if (usesUploadedTests) {
-            await saveQuestion({
-                title: values.title,
-                description: values.problemStatement,
-                difficulty: values.difficulty,
-                tagId: values.topics,
-                constraints: values.constraints,
-                updatedAt: new Date().toISOString(),
-                content: {},
-            })
+    /**
+     * "Save changes" on the Details tab, for questions with uploaded test
+     * cases. Only the details are sent: leaving out `testCases` tells the
+     * server to keep the test cases as they are. When nothing changed, no
+     * request is sent. Either way it then moves to the Test Cases tab.
+     */
+    const handleSaveDetails = async () => {
+        if (loading) return
+        const isValid = await form.trigger([...CODING_DETAIL_FIELDS])
+        if (!isValid) return
+
+        const details = toCodingQuestionDetails(form.getValues())
+        if (
+            savedDetailsRef.current &&
+            areSameCodingDetails(details, savedDetailsRef.current)
+        ) {
+            setActiveTab('testcases')
             return
         }
 
+        const success = await editQuestion(orgId, editCodingQuestionId, {
+            ...details,
+            updatedAt: new Date().toISOString(),
+            content: {},
+        })
+        if (!success) return
+        savedDetailsRef.current = details
+        setActiveTab('testcases')
+        getAllCodingQuestions(setCodingQuestions, orgId)
+    }
+
+    const handleEditSubmit = async (values: z.infer<typeof formSchema>) => {
         let hasErrors = showSyntaxErrors(testCases)
 
         // If there are validation errors, return early and don't submit
@@ -828,7 +848,9 @@ export default function EditCodingQuestionForm() {
     }
 
     return (
-        <main className="flex flex-col p-3 w-full items-center text-foreground">
+        // `min-w-0` lets the dialog keep its width: without it, a long line in a
+        // test case would widen the dialog's layout and add a sideways scroll bar.
+        <main className="flex flex-col p-3 w-full min-w-0 items-center text-foreground">
             {/* Remove this navigation:
             <div
                 className="flex align-middle self-start text-[rgb(81,134,114)] cursor-pointer"
@@ -843,7 +865,11 @@ export default function EditCodingQuestionForm() {
                 <form
                     onSubmit={(e) => {
                         e.preventDefault()
-                        handleButtonClick() // Call our custom handler
+                        if (isLoadingTestCases) return
+                        // Questions with uploaded test cases: Enter saves the details
+                        // on the Details tab only. Older questions keep one Update button.
+                        if (!usesUploadedTests) handleButtonClick()
+                        else if (activeTab === 'details') handleSaveDetails()
                     }}
                     className="w-full flex flex-col gap-4"
                 >
@@ -1030,6 +1056,33 @@ export default function EditCodingQuestionForm() {
                                     </FormItem>
                                 )}
                             />
+
+                            {/* Questions with uploaded test cases save their details here, on their own. */}
+                            {usesUploadedTests && !isLoadingTestCases && (
+                                <div className="space-y-3 border-t border-border pt-4 text-left">
+                                    <p className="text-sm text-muted-foreground">
+                                        Save changes updates the question details only. Test cases are managed on the Test Cases tab.
+                                    </p>
+                                    <div className="flex justify-end gap-2">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            onClick={() =>
+                                                setIsCodingEditDialogOpen(false)
+                                            }
+                                        >
+                                            Close
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            onClick={handleSaveDetails}
+                                            disabled={loading}
+                                        >
+                                            {loading ? 'Saving...' : 'Save changes'}
+                                        </Button>
+                                    </div>
+                                </div>
+                            )}
                         </TabsContent>
 
                         {/* Test Cases Tab */}
@@ -1372,13 +1425,26 @@ export default function EditCodingQuestionForm() {
                             )}
 
                             {/* Navigation & Submit Buttons */}
-                            {usesUploadedTests && !isLoadingTestCases && (
-                                <p className="text-left text-sm text-muted-foreground">
-                                    Update Question saves the question details.
-                                    Test case changes above go live as soon as
-                                    you make them.
-                                </p>
-                            )}
+                            {isLoadingTestCases ? null : usesUploadedTests ? (
+                                // Test case changes go live straight away, and the details
+                                // are saved on the Details tab, so only Close is needed here.
+                                <div className="space-y-3 border-t border-border pt-4 text-left">
+                                    <p className="text-sm text-muted-foreground">
+                                        Test case changes above go live as soon as you make them. Question details are saved on the Details tab.
+                                    </p>
+                                    <div className="flex justify-end">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            onClick={() =>
+                                                setIsCodingEditDialogOpen(false)
+                                            }
+                                        >
+                                            Close
+                                        </Button>
+                                    </div>
+                                </div>
+                            ) : (
                             <div className="flex justify-end pt-6 border-t">
                                 <div className="flex gap-2">
                                     <Button
@@ -1393,14 +1459,14 @@ export default function EditCodingQuestionForm() {
                                     <Button
                                         type="button" // Change from "submit" to "button"
                                         onClick={handleButtonClick} // Add onClick handler
-                                        // Wait for the test cases to load: they decide what is sent.
-                                        disabled={loading || isLoadingTestCases}
+                                        disabled={loading}
                                         className="bg-primary hover:bg-primary-dark"
                                     >
                                         {loading ? 'Updating...' : 'Update Question'}
                                     </Button>
                                 </div>
                             </div>
+                            )}
                         </TabsContent>
                     </Tabs>
                 </form>

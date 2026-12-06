@@ -19,6 +19,7 @@ export default function TestCaseEntryForm({
     values,
     fieldErrors,
     onChange,
+    onCheck,
     disabled,
     fieldNotes,
 }: TestCaseEntryFormProps) {
@@ -62,6 +63,7 @@ export default function TestCaseEntryForm({
                             id={fieldId}
                             value={values[index] ?? ''}
                             onChange={(value) => onChange(index, value)}
+                            onCheck={onCheck && ((value) => onCheck(index, value))}
                             placeholder={getPlaceholder(field.type)}
                             disabled={disabled}
                             invalid={Boolean(error)}

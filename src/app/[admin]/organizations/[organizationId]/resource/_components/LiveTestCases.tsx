@@ -430,17 +430,19 @@ export default function LiveTestCases({
                                         <span className="w-8 shrink-0 pt-0.5 font-mono font-semibold text-foreground">
                                             {test.name}
                                         </span>
+                                        {/* Long values wrap and scroll up and down inside their own small
+                                            box, so the dialog never gets wider than it is. */}
                                         <div className="min-w-0 flex-1 space-y-1 text-sm">
-                                            <p className="truncate font-mono text-muted-foreground">
-                                                <span className="font-sans font-medium text-foreground">
-                                                    Input:{' '}
-                                                </span>
+                                            <span className="block font-medium text-foreground">
+                                                Input
+                                            </span>
+                                            <p className="max-h-20 overflow-y-auto whitespace-pre-wrap break-all rounded-md bg-muted px-2 py-1 font-mono text-xs text-muted-foreground">
                                                 {test.in.preview}
                                             </p>
-                                            <p className="truncate font-mono text-muted-foreground">
-                                                <span className="font-sans font-medium text-foreground">
-                                                    Output:{' '}
-                                                </span>
+                                            <span className="block font-medium text-foreground">
+                                                Output
+                                            </span>
+                                            <p className="max-h-20 overflow-y-auto whitespace-pre-wrap break-all rounded-md bg-muted px-2 py-1 font-mono text-xs text-muted-foreground">
                                                 {test.out.preview}
                                             </p>
                                             <p className="text-xs text-muted-foreground">

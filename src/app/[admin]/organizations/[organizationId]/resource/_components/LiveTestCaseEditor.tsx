@@ -56,6 +56,7 @@ export default function LiveTestCaseEditor({
                             values={values}
                             fieldErrors={fieldErrors}
                             onChange={edit.updateValue}
+                            onCheck={edit.checkValue}
                             disabled={saving}
                         />
                     </>

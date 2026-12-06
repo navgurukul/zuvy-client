@@ -48,6 +48,35 @@ export const getUtf8ByteLength = (text: string): number => {
     return bytes
 }
 
+/**
+ * Compresses bytes with gzip using the browser's built-in CompressionStream.
+ * Returns null when the browser cannot do it, so the caller can send the
+ * bytes uncompressed instead.
+ */
+export const gzipBytes = async (bytes: Uint8Array): Promise<Uint8Array | null> => {
+    if (typeof CompressionStream === 'undefined') return null
+    try {
+        const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))
+        return new Uint8Array(await new Response(stream).arrayBuffer())
+    } catch {
+        return null
+    }
+}
+
+/**
+ * The SHA-256 of some bytes as lower-case hex, or null when the browser does
+ * not offer it (crypto.subtle needs https or localhost).
+ */
+export const sha256Hex = async (bytes: Uint8Array): Promise<string | null> => {
+    if (typeof crypto === 'undefined' || !crypto.subtle) return null
+    try {
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+        return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')
+    } catch {
+        return null
+    }
+}
+
 /** Turns Windows (\r\n) and old Mac (\r) line breaks into \n. */
 export const normalizeLineBreaks = (text: string) =>
     text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text

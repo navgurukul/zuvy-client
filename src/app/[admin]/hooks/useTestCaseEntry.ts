@@ -8,6 +8,7 @@ import {
     buildInputFileText,
     countSavedTestCases,
     getFirstUnsavedTestNumber,
+    getLiveValueError,
     getOtherTestFilesBytes,
     getTestCaseName,
     getTestCaseSizeError,
@@ -17,6 +18,7 @@ import {
     isTestCaseSaved,
     splitInputFileText,
     toTestFileValue,
+    withFieldError,
 } from '@/utils/codingQuestion'
 import { useTestUploadFiles } from './useTestUploadFiles'
 import { useTestCaseSizes } from './useTestCaseSizes'
@@ -324,15 +326,18 @@ export const useTestCaseEntry = ({
                 values[fieldIndex] = value
                 return { ...previous, [currentTest]: values }
             })
-            // Typing in a field clears its error message.
-            setFieldErrors((previous) => {
-                if (!(fieldIndex in previous)) return previous
-                const remaining = { ...previous }
-                delete remaining[fieldIndex]
-                return remaining
-            })
+            // Typing in a field clears its error message (it is checked again shortly after).
+            setFieldErrors((previous) => withFieldError(previous, fieldIndex, null))
         },
         [currentTest, savedValues, prefills, emptyValues]
+    )
+
+    const checkValue = useCallback(
+        (fieldIndex: number, value: string) => {
+            const error = getLiveValueError(fieldTypes, fieldIndex, value)
+            setFieldErrors((previous) => withFieldError(previous, fieldIndex, error))
+        },
+        [fieldTypes]
     )
 
     /** Turns a failed upload into a message under the right field, when the server says which one. */
@@ -484,6 +489,7 @@ export const useTestCaseEntry = ({
         canOpen,
         openTest,
         updateValue,
+        checkValue,
         saveCurrentTest,
     }
 }

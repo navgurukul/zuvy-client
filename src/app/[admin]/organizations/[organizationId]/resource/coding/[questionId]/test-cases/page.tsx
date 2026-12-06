@@ -491,6 +491,7 @@ export default function CodingTestCasesPage() {
                             values={entry.currentValues}
                             fieldErrors={entry.fieldErrors}
                             onChange={entry.updateValue}
+                            onCheck={entry.checkValue}
                             disabled={entry.saving || isExpired || committing}
                             fieldNotes={
                                 prefill.isReplacement

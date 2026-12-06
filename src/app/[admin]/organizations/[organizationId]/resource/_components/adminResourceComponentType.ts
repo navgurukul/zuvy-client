@@ -278,6 +278,8 @@ export interface TestCaseEntryFormProps {
   values: string[];
   fieldErrors: Record<number, string>;
   onChange: (fieldIndex: number, value: string) => void;
+  /** Checks one value against its type and shows its message, before saving. */
+  onCheck?: (fieldIndex: number, value: string) => void;
   disabled: boolean;
   /**
    * Optional note per field when the test cases are being replaced with new
@@ -294,6 +296,8 @@ export interface TestValueInputProps {
   value: string;
   placeholder?: string;
   onChange: (value: string) => void;
+  /** Checks the value against its type (shortly after it changes, and on blur). */
+  onCheck?: (value: string) => void;
   disabled: boolean;
   /** True when the field has an error message. */
   invalid: boolean;
@@ -311,8 +315,14 @@ export interface TestSizeMetersProps {
 export interface TestUploadLauncherProps {
   /** The saved question that test cases are added to. */
   questionId: number;
-  /** Input names/types, output type and number of test cases chosen in the form. */
-  testPlan: CodingTestPlan;
+  /**
+   * Checks the test setup in the form (input names and types, output type,
+   * number of test cases) and returns it, or null when it is invalid (the form
+   * then shows the errors). It must answer straight away, without waiting.
+   */
+  getTestPlan: () => CodingTestPlan | null;
+  /** Called once a session is open (new or resumed), so the form can lock the setup. */
+  onSessionStarted: () => void;
   onClose: () => void;
 }
 

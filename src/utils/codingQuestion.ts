@@ -19,6 +19,8 @@ import {
 import { formatBytes, getUtf8ByteLength, normalizeLineBreaks } from './common'
 import type {
     ActiveTestSet,
+    CodingQuestionDetails,
+    CodingTestPlan,
     TestCaseSizes,
     TestSetupChange,
     TestSetupInput,
@@ -126,6 +128,34 @@ export const sanitizeTestCountInput = (raw: string) => {
     return digits
 }
 
+// ---- Question details (Details tab) ----
+
+/** Turns the Details tab values into the details the create and update requests expect. */
+export const toCodingQuestionDetails = (values: {
+    title: string
+    problemStatement: string
+    constraints: string
+    difficulty: CodingQuestionDetails['difficulty']
+    topics: number
+}): CodingQuestionDetails => ({
+    title: values.title,
+    description: values.problemStatement,
+    difficulty: values.difficulty,
+    tagId: values.topics,
+    constraints: values.constraints,
+})
+
+/** True when nothing in the details changed, so saving again needs no request. */
+export const areSameCodingDetails = (
+    first: CodingQuestionDetails,
+    second: CodingQuestionDetails
+) =>
+    first.title === second.title &&
+    first.description === second.description &&
+    first.difficulty === second.difficulty &&
+    first.tagId === second.tagId &&
+    first.constraints === second.constraints
+
 // ---- Test setup: inputs, output type and number of test cases ----
 
 /**
@@ -178,6 +208,29 @@ export const testSetupSchemaShape = {
                 Number(value) <= MAX_TEST_CASES,
             `Enter a number from ${MIN_TEST_CASES} to ${MAX_TEST_CASES}.`
         ),
+}
+
+/** The test setup fields, checked on their own before a session is opened. */
+const testSetupSchema = z.object(testSetupSchemaShape)
+
+/**
+ * Checks the test setup right away (no waiting), and returns the plan to send
+ * when opening a session, or null when something is invalid. It must not
+ * wait, because the click that opens the test-case tab has to open it
+ * straight away, or the browser blocks it.
+ */
+export const parseTestPlan = (values: {
+    inputs: ReadonlyArray<{ name: string; type: string }>
+    outputType: string
+    testCount: string
+}): CodingTestPlan | null => {
+    const result = testSetupSchema.safeParse(values)
+    if (!result.success) return null
+    return {
+        inputs: result.data.inputs.map(({ name, type }) => ({ name, type })),
+        output: result.data.outputType,
+        testCount: Number(result.data.testCount),
+    }
 }
 
 /**
@@ -473,6 +526,41 @@ export const getTestCaseValueErrors = (
     })
     return errors
 }
+
+/**
+ * The field messages with one field's message set (or removed when `error` is
+ * null). Returns the same object when nothing changes, so React skips a render.
+ */
+export const withFieldError = (
+    errors: Record<number, string>,
+    fieldIndex: number,
+    error: string | null
+) => {
+    if (error) {
+        return errors[fieldIndex] === error ? errors : { ...errors, [fieldIndex]: error }
+    }
+    if (!(fieldIndex in errors)) return errors
+    const remaining = { ...errors }
+    delete remaining[fieldIndex]
+    return remaining
+}
+
+/**
+ * The message to show for one value while the admin is still entering it, or
+ * null. An empty value gets no message yet: it is reported when saving.
+ */
+export const getLiveValueError = (
+    fieldTypes: ReadonlyArray<string>,
+    fieldIndex: number,
+    value: string
+) =>
+    value === ''
+        ? null
+        : getTestValueError(
+              fieldTypes[fieldIndex],
+              value,
+              fieldIndex === fieldTypes.length - 1
+          )
 
 // ---- Test case sizes (UTF-8 bytes) ----
 

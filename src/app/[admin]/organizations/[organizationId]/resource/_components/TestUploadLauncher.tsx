@@ -30,18 +30,21 @@ import {
 import { TestUploadLauncherProps } from './adminResourceComponentType'
 
 /**
- * Shown in the create dialog once the question is saved. It opens a test
- * upload session for the question, then opens the test-case page in a new tab.
+ * Shown on the create dialog's Test Cases tab once the question details are
+ * saved. It opens a test upload session for the question, then opens the
+ * test-case page in a new tab.
  *
  * Flow:
- * 1. "Add Test Cases" opens a session with the planned inputs, output and count.
+ * 1. "Add Test Cases" checks the test setup in the form, then opens a session
+ *    with those inputs, output and number of test cases.
  * 2. If another session is already open, the admin can resume it, or discard it
  *    and start again (after confirming).
  * 3. Once a session is open, the button just brings the test-case tab back.
  */
 export default function TestUploadLauncher({
     questionId,
-    testPlan,
+    getTestPlan,
+    onSessionStarted,
     onClose,
 }: TestUploadLauncherProps) {
     // `admin` is the role segment of the URL ([admin] folder), e.g. "admin" or "instructor".
@@ -87,6 +90,11 @@ export default function TestUploadLauncher({
     }
 
     const startSession = async (replaceOpen: boolean) => {
+        // Check the setup first. This does not wait, so the tab below still
+        // opens as part of the click.
+        const testPlan = getTestPlan()
+        if (!testPlan) return
+
         // Reserve the tab before the API call, while this still counts as a click.
         const tab = reserveTestCasesTab(questionId)
 
@@ -100,6 +108,7 @@ export default function TestUploadLauncher({
         if (result.status === 'opened') {
             setSession(result.session)
             setExistingSession(null)
+            onSessionStarted()
             postMessage(
                 replaceOpen
                     ? TEST_CASES_MESSAGE_TYPES.SESSION_REPLACED
@@ -127,6 +136,8 @@ export default function TestUploadLauncher({
         if (existingSession) {
             setSession(existingSession)
             setExistingSession(null)
+            // The open session has its own setup, so the form's setup is locked too.
+            onSessionStarted()
         }
     }
 
@@ -151,7 +162,7 @@ export default function TestUploadLauncher({
                               ? `The test-case tab was closed. Saved test cases are kept until ${formatTestUploadExpiry(session.expiresAt)}. Open the tab again to continue.`
                               : session
                                 ? `Add the ${session.testCount} test cases in the test-case tab. Nothing goes live until you publish them there. The session stays open until ${formatTestUploadExpiry(session.expiresAt)}.`
-                                : 'Next, add its test cases one at a time. They open in a new tab.'}
+                                : 'Check the setup above, then add its test cases one at a time. They open in a new tab. The setup is locked once you start.'}
                     </p>
                 </div>
             </div>
