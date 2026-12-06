@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import * as z from 'zod'
-import { useForm } from 'react-hook-form'
+import { FieldErrors, useFieldArray, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import {
     Form,
@@ -24,40 +24,30 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs' // Add this import
-import { Plus, PlusCircleIcon, X } from 'lucide-react'
-import { api } from '@/utils/axios.config'
-import { toast } from '@/components/ui/use-toast'
-import { cleanUpValues, getPlaceholder, showSyntaxErrors } from '@/utils/admin'
-import test from 'node:test'
+import { Separator } from '@/components/ui/separator'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { CheckCircle2, Plus, Trash2 } from 'lucide-react'
 import { NewCodingProblemFormProps } from './adminResourceComponentType'
 import { useCreateCodingQuestion } from '@/app/[admin]/hooks/useCreateCodingQuestion'
-import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area'
-import { useParams } from 'next/navigation';
-import { getAvailableInputTypes, removeInputFromTestCases, validateCodingInputValue } from '@/utils/codingQuestion'
+import { CodingTestPlan } from '@/app/[admin]/hooks/hookType'
+import { useParams } from 'next/navigation'
+import {
+    getNextInputName,
+    sanitizeTestCountInput,
+} from '@/utils/codingQuestion'
+import {
+    CODING_DATA_TYPES,
+    INPUT_NAME_PATTERN,
+    MAX_TEST_CASES,
+    MAX_TEST_INPUTS,
+    MIN_TEST_CASES,
+    MIN_TEST_INPUTS,
+} from '@/utils/adminConstants'
 
 const noSpecialCharacters = /^[a-zA-Z0-9\s]*$/
 
-const inputTypes = [
-    'str',
-    'int',
-    'float',
-    'arrayOfnum',
-    'arrayOfStr',
-    'bool',
-    'jsonType',
-] as const
-const outputTypes = [
-    'str',
-    'int',
-    'float',
-    'arrayOfnum',
-    'arrayOfStr',
-    'bool',
-    'jsonType',
-] as const
-
 const formSchema = z.object({
+    // ---- Details tab ----
     title: z
         .string()
         .min(5, 'Title must be at least 5 characters long.')
@@ -78,7 +68,71 @@ const formSchema = z.object({
         required_error: 'You need to select a Difficulty type.',
     }),
     topics: z.number().min(1, 'You need to select a Topic'),
+
+    // ---- Test Cases tab: the setup every test case will follow ----
+    inputs: z
+        .array(
+            z.object({
+                name: z
+                    .string()
+                    .min(1, 'Enter a name.')
+                    .regex(
+                        INPUT_NAME_PATTERN,
+                        'Start with a letter or _, then use only letters, digits or _.'
+                    ),
+                type: z.enum(CODING_DATA_TYPES),
+            })
+        )
+        .min(MIN_TEST_INPUTS, `Add at least ${MIN_TEST_INPUTS} input.`)
+        .max(MAX_TEST_INPUTS, `You can add at most ${MAX_TEST_INPUTS} inputs.`)
+        .superRefine((inputs, ctx) => {
+            // Each name must be unique because the names become function parameters.
+            const seen = new Set<string>()
+            inputs.forEach((input, index) => {
+                if (seen.has(input.name)) {
+                    ctx.addIssue({
+                        code: z.ZodIssueCode.custom,
+                        path: [index, 'name'],
+                        message: 'This name is already used.',
+                    })
+                }
+                seen.add(input.name)
+            })
+        }),
+    outputType: z.enum(CODING_DATA_TYPES),
+    // Kept as text while typing so the box can be empty; converted to a number on submit.
+    testCount: z
+        .string()
+        .min(1, `Enter a number from ${MIN_TEST_CASES} to ${MAX_TEST_CASES}.`)
+        .refine(
+            (value) =>
+                Number(value) >= MIN_TEST_CASES &&
+                Number(value) <= MAX_TEST_CASES,
+            `Enter a number from ${MIN_TEST_CASES} to ${MAX_TEST_CASES}.`
+        ),
 })
+
+type FormValues = z.infer<typeof formSchema>
+
+/** Fields shown on the Details tab, used to open that tab when one of them is invalid. */
+const DETAIL_FIELDS: ReadonlyArray<keyof FormValues> = [
+    'title',
+    'problemStatement',
+    'constraints',
+    'difficulty',
+    'topics',
+]
+
+const DEFAULT_VALUES: FormValues = {
+    title: '',
+    problemStatement: '',
+    constraints: '',
+    difficulty: 'Easy',
+    topics: 0,
+    inputs: [{ name: getNextInputName([]), type: 'int' }],
+    outputType: 'int',
+    testCount: '',
+}
 
 export default function NewCodingProblemForm({
     tags,
@@ -90,616 +144,92 @@ export default function NewCodingProblemForm({
     offset,
     position,
 }: NewCodingProblemFormProps) {
-    // Custom hook
-    const { createQuestion, loading, error } = useCreateCodingQuestion()
+    const { createQuestion, loading } = useCreateCodingQuestion()
     const { organizationId } = useParams()
     const orgId = Number(organizationId)
-    const [testCases, setTestCases] = useState([
-        {
-            id: 1,
-            inputs: [{ id: Date.now(), type: 'int', value: '' }],
-            output: { type: 'int', value: '' },
-        },
-        {
-            id: 2,
-            inputs: [{ id: Date.now() + 1, type: 'int', value: '' }],
-            output: { type: 'int', value: '' },
-        }
-    ])
-
-    const [hasSyntaxErrors, setHasSyntaxErrors] = useState(false)
     const [activeTab, setActiveTab] = useState('details')
 
-    let outputObjectRef = useRef('' as any)
+    // Set once the question is saved. The ID and the chosen test setup are kept
+    // so the test upload session can be opened for this question next.
+    const [createdQuestion, setCreatedQuestion] = useState<{
+        id: number
+        testPlan: CodingTestPlan
+    } | null>(null)
+    // After saving, the form becomes read-only so the same question cannot be created twice.
+    const isLocked = createdQuestion !== null
 
-    function formatFloat(num: string | number): string | number {
-        const parsed = parseFloat(num as string)
-        return parsed % 1 === 0 ? parsed.toFixed(1) : parsed
-    }
-
-    const handleAddInputType = (testCaseId: number) => {
-        // Only allow adding inputs to the first test case
-        if (testCaseId !== testCases[0].id) return
-
-        const availableTypes = getAvailableInputTypes(inputTypes, testCases[0].inputs) // Get all input types
-
-        // Create new input for first test case and propagate to all test cases
-        const newInput = { id: Date.now(), type: availableTypes[0], value: '' }
-        setTestCases((prevTestCases) =>
-            prevTestCases.map((testCase) => ({
-                ...testCase,
-                inputs: [
-                    ...testCase.inputs,
-                    { ...newInput, id: Date.now() + Math.random() },
-                ],
-            }))
-        )
-    }
-
-    const handleRemoveInput = (testCaseId: number, inputIndex: number) => {
-        setTestCases((prevTestCases) =>
-            removeInputFromTestCases(
-                prevTestCases,
-                testCaseId,
-                inputIndex,
-                prevTestCases[0]?.id
-            )
-        )
-    }
-
-    const handleInputTypeChange = (
-        testCaseIndex: number,
-        inputIndex: number,
-        newType: string
-    ) => {
-        if (testCaseIndex === 0) {
-            // For the first test case, update all test cases to maintain consistency
-            const newTestCases = testCases.map((tc) => ({
-                ...tc,
-                inputs: tc.inputs.map((inp, idx) =>
-                    idx === inputIndex
-                        ? { ...inp, type: newType, value: '' }
-                        : inp
-                ),
-            }))
-            setTestCases(newTestCases)
-        }
-    }
-
-    // Shared validation function for both inputs and outputs
-    const validateFieldValue = (value: string, type: string) => {
-        return validateCodingInputValue(value, type, toast.error)
-    }
-
-    const handleInputChange = (
-        e:
-            | React.ChangeEvent<HTMLInputElement>
-            | React.ChangeEvent<HTMLTextAreaElement>,
-        testCaseIndex: number,
-        inputIndex: number,
-        testCases: any,
-        setTestCases: React.Dispatch<React.SetStateAction<any[]>>
-    ) => {
-        const newValue = e.target.value
-        const inputType = testCases[testCaseIndex].inputs[inputIndex].type
-
-        // Only validate the format, not the size
-        if (!validateFieldValue(newValue, inputType)) {
-            return
-        }
-
-        const newTestCases = [...testCases]
-        newTestCases[testCaseIndex].inputs[inputIndex].value = newValue
-        setTestCases(newTestCases)
-    }
-
-    const isTypeUsedInTestCase = (
-        testCaseIndex: number,
-        inputIndex: number,
-        type: string
-    ) => {
-        return testCases[testCaseIndex].inputs.some(
-            (input, idx) => idx !== inputIndex && input.type === type
-        )
-    }
-
-    const InputTypeSelect = ({
-        testCaseIndex,
-        inputIndex,
-        currentType,
-    }: {
-        testCaseIndex: number
-        inputIndex: number
-        currentType: string
-    }) => (
-        <Select
-            value={currentType}
-            onValueChange={(newType) =>
-                handleInputTypeChange(testCaseIndex, inputIndex, newType)
-            }
-            disabled={testCaseIndex !== 0}
-        >
-            <SelectTrigger className="w-[180px]">
-                <SelectValue placeholder="Input Type" />
-            </SelectTrigger>
-            <SelectContent>
-                {inputTypes.map((type) => {
-                    const isUsed = isTypeUsedInTestCase(
-                        testCaseIndex,
-                        inputIndex,
-                        type
-                    )
-                    const isCurrentType = type === currentType
-                    return (
-                        <SelectItem key={type} value={type}>
-                            {type} {!isCurrentType && isUsed}
-                        </SelectItem>
-                    )
-                })}
-            </SelectContent>
-        </Select>
-    )
-
-    const handleAddTestCase = () => {
-        // Copy the input structure from the first test case
-        const inputStructure = testCases[0].inputs.map((input) => ({
-            id: Date.now() + Math.random(),
-            type: input.type,
-            value: '',
-        }))
-
-        setTestCases((prevTestCases) => [
-            ...prevTestCases,
-            {
-                id: Date.now(),
-                inputs: inputStructure,
-                output: {
-                    type: testCases[0].output.type, // Copy output type from first test case
-                    value: '',
-                },
-            },
-        ])
-    }
-
-    const handleRemoveTestCase = (id: number) => {
-        if (testCases.length <= 2) {
-            toast.error({
-                title: "Cannot Remove Test Case",
-                description: "At least 2 test cases are required.",
-            });
-            return;
-        }
-
-        setTestCases((prevTestCases) =>
-            prevTestCases.filter((testCase) => testCase.id !== id)
-        )
-    }
-
-    const form = useForm<z.infer<typeof formSchema>>({
+    const form = useForm<FormValues>({
         resolver: zodResolver(formSchema),
-        defaultValues: {
-            title: '',
-            problemStatement: '',
-            constraints: '',
-            difficulty: 'Easy',
-            topics: 0,
-            // testCases: [],
-        },
+        defaultValues: DEFAULT_VALUES,
     })
 
-    const processInput = (input: string, format: string) => {
-        // Handle empty input cases first with appropriate defaults
-        if (!input || input.trim() === '') {
-            switch (format) {
-                case 'arrayOfnum':
-                case 'arrayOfStr':
-                    return []
-                case 'int':
-                    return 0
-                case 'float':
-                    return 0.0
-                case 'str':
-                    return ''
-                case 'bool':
-                    return false
-                case 'jsonType':
-                    return null
-                default:
-                    return ''
-            }
-        }
+    const {
+        fields: inputFields,
+        append: appendInput,
+        remove: removeInput,
+    } = useFieldArray({ control: form.control, name: 'inputs' })
 
-        const cleanedInput = cleanUpValues(input)
-
-        const isValidNumber = (value: string) => !isNaN(Number(value))
-        const isValidFloat = (value: string) => !isNaN(parseFloat(value))
-
-        switch (format) {
-            case 'arrayOfnum': {
-                const values = JSON.parse(input)
-                if (!values.every(isValidNumber)) {
-                    return null
-                }
-                return values.map(Number)
-            }
-            case 'arrayOfStr': {
-                return JSON.parse(input)
-            }
-            case 'int': {
-                const values = cleanedInput.split(' ')
-                if (!values.every(isValidNumber)) {
-                    return null
-                }
-                return values.length === 1
-                    ? Number(values[0])
-                    : values.map(Number)
-            }
-            case 'float': {
-                const values = cleanedInput.split(' ')
-                if (!values.every(isValidFloat)) {
-                    return null
-                }
-                return values.length === 1
-                    ? parseFloat(values[0])
-                    : values.map(Number)
-            }
-            case 'str': {
-                // Treat the entire input as a single string, even if it contains spaces
-                return cleanedInput
-            }
-            case 'bool': {
-                if (cleanedInput === 'true' || cleanedInput === 'false') {
-                    return cleanedInput === 'true'
-                } else {
-                    return false // Default to false for invalid booleans
-                }
-            }
-            case 'jsonType': {
-                try {
-                    const parsed = JSON.parse(input)
-                    outputObjectRef.current = parsed
-                    return parsed
-                } catch (e) {
-                    console.error('JSON parsing failed:', e)
-                    return null
-                }
-            }
-            default:
-                return cleanedInput
-        }
+    const handleAddInput = () => {
+        const usedNames = form.getValues('inputs').map((input) => input.name)
+        appendInput({ name: getNextInputName(usedNames), type: 'int' })
     }
 
-    const validateOutputValue = (value: string, type: string): boolean => {
-        switch (type) {
-            case 'int': {
-                if (value.includes(' ')) {
-                    toast.error({
-                        title: 'Invalid Output Format',
-                        description: 'You can only add one integer as output',
-                    })
-                    return false
-                }
-                if (!Number.isInteger(Number(value)) && value !== '') {
-                    toast.error({
-                        title: 'Invalid Integer Output',
-                        description: 'Please enter a valid integer value',
-                    })
-                    return false
-                }
-                break
-            }
-            case 'float': {
-                if (value.includes(' ')) {
-                    toast.error({
-                        title: 'Invalid Output Format',
-                        description:
-                            'You can only add one float value as output',
-                    })
-                    return false
-                }
-                if (isNaN(Number(value)) && value !== '') {
-                    toast.error({
-                        title: 'Invalid Float Output',
-                        description: 'Please enter a valid float value',
-                    })
-                    return false
-                }
-                break
-            }
-        }
-        return true
-    }
-
-    const handleSubmit = async (values: z.infer<typeof formSchema>) => {
-        // Check form errors
-        const formErrors = form.formState.errors;
-        const hasFormErrors = Object.keys(formErrors).length > 0;
-        
-        if (hasFormErrors) {
-            setActiveTab("details");
-            return;
-        }
-
-        // Additional manual validation
-        if (!values.title?.trim() || !values.problemStatement?.trim() || 
-            !values.constraints?.trim() || !values.difficulty || values.topics <= 0) {
-            setActiveTab("details");
-            return;
-        }
-
-        // Manual test cases validation
-        if (testCases.length < 2) {
-            toast.error({
-                title: 'Insufficient Test Cases',
-                description: 'At least 2 test cases are required.',
-            });
-            setActiveTab("testcases"); // Switch to test cases tab
-            return;
-        }
-
-        // Check if all test cases have valid inputs and outputs
-        const hasEmptyValues = testCases.some(testCase => {
-            const hasEmptyInputs = testCase.inputs.some(input => !input.value.trim());
-            const hasEmptyOutput = !testCase.output.value.trim();
-            return hasEmptyInputs || hasEmptyOutput;
-        });
-
-        if (hasEmptyValues) {
-            toast.error({
-                title: 'Incomplete Test Cases',
-                description: 'Please fill all input and output values for all test cases.',
-            });
-            setActiveTab("testcases"); // Switch to test cases tab
-            return;
-        }
-
-        let hasErrors = showSyntaxErrors(testCases)
-
-        // If there are validation errors, return early and don't submit
-        if (hasErrors) {
-            setActiveTab("testcases"); // Switch to test cases tab
-            return
-        }
-
-        const formattedData = {
+    // Only the question details are sent here. The test setup is used later,
+    // when the test upload session is opened.
+    const handleValidSubmit = async (values: FormValues) => {
+        const now = new Date().toISOString()
+        const created = await createQuestion({
             title: values.title,
             description: values.problemStatement,
             difficulty: values.difficulty,
             tagId: values.topics,
             constraints: values.constraints,
-            testCases: testCases
-                .map((testCase) => {
-                    let parameterNameCounter = 0
-
-                    // Group JSON inputs together
-                    const jsonInputs = testCase.inputs
-                        .filter((input) => input.type === 'jsonType')
-                        .map((input) => {
-                            try {
-                                return JSON.parse(input.value)
-                            } catch (e) {
-                                console.error('JSON parsing failed:', e)
-                                return null
-                            }
-                        })
-                        .filter(Boolean)
-
-                    // Process non-JSON inputs
-                    const otherInputs = testCase.inputs
-                        .filter((input) => input.type !== 'jsonType')
-                        .flatMap((input) => {
-                            const processedValue = processInput(
-                                input.value,
-                                input.type
-                            )
-
-                            if (processedValue === null) {
-                                // For null values (invalid inputs), use appropriate defaults
-                                const defaultValue =
-                                    input.type === 'arrayOfnum' ||
-                                        input.type === 'arrayOfStr'
-                                        ? []
-                                        : input.type === 'int'
-                                            ? 0
-                                            : input.type === 'float'
-                                                ? 0.0
-                                                : input.type === 'str'
-                                                    ? ''
-                                                    : false
-
-                                return [
-                                    {
-                                        parameterType: input.type,
-                                        parameterValue: defaultValue,
-                                        parameterName: String.fromCharCode(
-                                            97 + parameterNameCounter++
-                                        ),
-                                    },
-                                ]
-                            }
-
-                            if (
-                                input.type === 'arrayOfnum' ||
-                                input.type === 'arrayOfStr'
-                            ) {
-                                return [
-                                    {
-                                        parameterType: input.type,
-                                        parameterValue: processedValue,
-                                        parameterName: String.fromCharCode(
-                                            97 + parameterNameCounter++
-                                        ),
-                                    },
-                                ]
-                            } else if (input.type === 'float') {
-                                return [
-                                    {
-                                        parameterType: input.type,
-                                        parameterValue:
-                                            formatFloat(processedValue),
-                                        parameterName: String.fromCharCode(
-                                            97 + parameterNameCounter++
-                                        ),
-                                    },
-                                ]
-                            }
-
-                            const values = Array.isArray(processedValue)
-                                ? processedValue
-                                : [processedValue]
-                            return values.map((value) => ({
-                                parameterType: input.type,
-                                parameterValue: value,
-                                parameterName: String.fromCharCode(
-                                    97 + parameterNameCounter++
-                                ),
-                            }))
-                        })
-
-                    // Combine all inputs
-                    const finalInputs =
-                        jsonInputs.length > 0
-                            ? [
-                                {
-                                    parameterType: 'jsonType',
-                                    parameterValue:
-                                        jsonInputs.length === 1
-                                            ? jsonInputs[0]
-                                            : jsonInputs,
-                                    parameterName: String.fromCharCode(
-                                        97 + parameterNameCounter++
-                                    ),
-                                },
-                                ...otherInputs,
-                            ]
-                            : otherInputs
-
-                    // Process output
-                    let processedOutput
-                    if (testCase.output.type === 'jsonType') {
-                        try {
-                            processedOutput = JSON.parse(testCase.output.value)
-                        } catch (e) {
-                            console.error('Output JSON parsing failed:', e)
-                            return null
-                        }
-                    } else if (testCase.output.type === 'float') {
-                        processedOutput = formatFloat(testCase.output.value)
-                    } else if (
-                        testCase.output.type === 'arrayOfnum' ||
-                        testCase.output.type === 'arrayOfStr'
-                    ) {
-                        if (
-                            !testCase.output.value ||
-                            testCase.output.value.trim() === ''
-                        ) {
-                            processedOutput = []
-                        } else {
-                            try {
-                                processedOutput = JSON.parse(
-                                    testCase.output.value
-                                )
-                            } catch (e) {
-                                console.error('JSON parsing failed:', e)
-                                return null
-                            }
-                        }
-                    } else {
-                        processedOutput = processInput(
-                            testCase.output.value,
-                            testCase.output.type
-                        )
-                    }
-
-                    return {
-                        inputs: finalInputs,
-                        expectedOutput: {
-                            parameterType: testCase.output.type,
-                            parameterValue: processedOutput,
-                        },
-                    }
-                })
-                .filter(Boolean),
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
             content: {},
-        }
+            createdAt: now,
+            updatedAt: now,
+        })
 
-        // Final check to ensure all test cases are valid
-        if (formattedData.testCases.length !== testCases.length) {
-            toast.error({
-                title: 'Invalid Test Cases',
-                description:
-                    'Some test cases contain invalid data. Please correct them before submitting.',
-            })
-            setActiveTab("testcases");
-            return
-        }
+        // On failure the hook shows the error, and everything entered stays in the form.
+        if (!created) return
 
-        // Use hook instead of direct API call
-        const success = await createQuestion(formattedData)
+        setCreatedQuestion({
+            id: created.id,
+            testPlan: {
+                inputs: values.inputs.map(({ name, type }) => ({ name, type })),
+                output: values.outputType,
+                testCount: Number(values.testCount),
+            },
+        })
 
-        if (success) {
-            // Reset form only on success
-            form.reset({
-                title: '',
-                problemStatement: '',
-                constraints: '',
-                difficulty: 'Easy',
-                topics: 0,
-                // testCases: [],
-            })
-
-            setTestCases([
-                {
-                    id: 1,
-                    inputs: [{ id: Date.now(), type: 'int', value: '' }],
-                    output: { type: 'int', value: '' },
-                },
-                {
-                    id: 2,
-                    inputs: [{ id: Date.now() + 1, type: 'int', value: '' }],
-                    output: { type: 'int', value: '' },
-                },
-            ])
-
-            setActiveTab("details")
-            setIsDialogOpen(false)
-
-            // Refresh data
-            await filteredCodingQuestions(
-                setCodingQuestions,
-                orgId,
-                offset,
-                position,
-                difficulty,
-                selectedOptions,
-                '',
-                ''
-            )
-        }
+        // The question now exists, so show it in the list behind the dialog.
+        await filteredCodingQuestions(
+            setCodingQuestions,
+            orgId,
+            offset,
+            position,
+            difficulty,
+            selectedOptions,
+            '',
+            ''
+        )
     }
 
-    // Add this function before the return statement
-    const handleButtonClick = async () => {
-        // Force form validation trigger
-        const isValid = await form.trigger();
-        
-        if (!isValid) {
-            setActiveTab("details");
-            return;
-        }
-        
-        // If form is valid, get values and call handleSubmit
-        const values = form.getValues();
-        await handleSubmit(values);
-    };
+    // Opens the tab that contains the first invalid field.
+    const handleInvalidSubmit = (errors: FieldErrors<FormValues>) => {
+        const hasDetailErrors = DETAIL_FIELDS.some((field) => errors[field])
+        setActiveTab(hasDetailErrors ? 'details' : 'testcases')
+    }
+
+    const handleCreateClick = form.handleSubmit(
+        handleValidSubmit,
+        handleInvalidSubmit
+    )
 
     return (
         <main className="flex flex-col p-3 w-full h-[600px] items-center text-foreground">
             <Form {...form}>
                 <form
-                    onSubmit={form.handleSubmit(handleSubmit)}
+                    onSubmit={handleCreateClick}
                     className="w-full flex flex-col gap-4"
                 >
                     <Tabs
@@ -732,503 +262,373 @@ export default function NewCodingProblemForm({
                         </TabsList>
 
                         {/* Details Tab */}
-                        <TabsContent value="details" className="space-y-4 mt-6">
-                            <FormField
-                                control={form.control}
-                                name="title"
-                                render={({ field }) => (
-                                    <FormItem className="text-left">
-                                        <FormLabel>Title</FormLabel>
-                                        <FormControl>
-                                            <Input
-                                                placeholder="Title"
-                                                {...field}
-                                            />
-                                        </FormControl>
-                                        <FormMessage />
-                                    </FormItem>
-                                )}
-                            />
-
-                            <FormField
-                                control={form.control}
-                                name="problemStatement"
-                                render={({ field }) => (
-                                    <FormItem className="text-left">
-                                        <FormLabel>Problem Statement</FormLabel>
-                                        <FormControl>
-                                            <Textarea
-                                                placeholder="Write the Detailed Description Here"
-                                                className="h-[150px]"
-                                                {...field}
-                                            />
-                                        </FormControl>
-                                        <FormMessage />
-                                    </FormItem>
-                                )}
-                            />
-
-
-                            <FormField
-                                control={form.control}
-                                name="constraints"
-                                render={({ field }) => (
-                                    <FormItem className="text-left">
-                                        <FormLabel>Constraints</FormLabel>
-                                        <FormControl>
-                                            <Textarea
-                                                placeholder="Write the Constraints Here"
-                                                className="min-h-[100px]"
-                                                {...field}
-                                            />
-                                        </FormControl>
-                                        <FormMessage />
-                                    </FormItem>
-                                )}
-                            />
-
-                            <FormField
-                                control={form.control}
-                                name="difficulty"
-                                render={({ field }) => (
-                                    <FormItem className="space-y-3 text-left">
-                                        <FormLabel>Difficulty</FormLabel>
-                                        <FormControl>
-                                            <RadioGroup
-                                                onValueChange={field.onChange}
-                                                defaultValue={field.value}
-                                                className="flex space-y-1"
-                                            >
-                                                <FormItem className="flex items-center space-x-1 space-y-0 ml-2">
-                                                    <FormControl>
-                                                        <RadioGroupItem
-                                                            value="Easy"
-                                                            className="text-primary border-primary"
-                                                        />
-                                                    </FormControl>
-                                                    <FormLabel className="font-normal">
-                                                        Easy
-                                                    </FormLabel>
-                                                </FormItem>
-                                                <FormItem className="flex items-center space-x-1 space-y-0 ml-2">
-                                                    <FormControl>
-                                                        <RadioGroupItem
-                                                            value="Medium"
-                                                            className="text-primary border-primary"
-                                                        />
-                                                    </FormControl>
-                                                    <FormLabel className="font-normal">
-                                                        Medium
-                                                    </FormLabel>
-                                                </FormItem>
-                                                <FormItem className="flex items-center space-x-1 space-y-0 ml-2">
-                                                    <FormControl>
-                                                        <RadioGroupItem
-                                                            value="Hard"
-                                                            className="text-primary border-primary"
-                                                        />
-                                                    </FormControl>
-                                                    <FormLabel className="font-normal">
-                                                        Hard
-                                                    </FormLabel>
-                                                </FormItem>
-                                            </RadioGroup>
-                                        </FormControl>
-                                        <FormMessage />
-                                    </FormItem>
-                                )}
-                            />
-
-                            <FormField
-                                control={form.control}
-                                name="topics"
-                                render={({ field }) => (
-                                    <FormItem className="text-left w-full !mb-12">
-                                        <FormLabel>Topics</FormLabel>
-                                        <Select
-                                            value={
-                                                field.value && field.value !== 0
-                                                    ? tags.find((tag: any) => tag.id === field.value)?.tagName || ""
-                                                    : ""
-                                            }
-                                            onValueChange={(value) => {
-                                                const selectedTag = tags.find(
-                                                    (tag: any) =>
-                                                        tag?.tagName === value
-                                                )
-                                                if (selectedTag) {
-                                                    field.onChange(
-                                                        selectedTag.id
-                                                    )
-                                                }
-                                            }}
-                                        >
+                        <TabsContent value="details" className="mt-6">
+                            {/* A disabled fieldset makes every native field inside read-only after saving. */}
+                            <fieldset
+                                disabled={isLocked}
+                                className="min-w-0 space-y-4"
+                            >
+                                <FormField
+                                    control={form.control}
+                                    name="title"
+                                    render={({ field }) => (
+                                        <FormItem className="text-left">
+                                            <FormLabel>Title</FormLabel>
                                             <FormControl>
-                                                <SelectTrigger>
-                                                    <SelectValue placeholder="Choose Topic" />
-                                                </SelectTrigger>
+                                                <Input
+                                                    placeholder="Title"
+                                                    {...field}
+                                                />
                                             </FormControl>
-                                            <SelectContentWithScrollArea>
-                                                {tags
-                                                    .filter((tag: any) => tag.id !== -1) // Filter out "All Topics"
-                                                    .map((tag: any) => (
-                                                        <SelectItem
-                                                            key={tag.id}
-                                                            value={tag?.tagName}
-                                                        >
-                                                            {tag?.tagName}
-                                                        </SelectItem>
-                                                    ))}
-                                            </SelectContentWithScrollArea>
-                                        </Select>
-                                        <FormMessage />
-                                    </FormItem>
-                                )}
-                            />
+                                            <FormMessage />
+                                        </FormItem>
+                                    )}
+                                />
+
+                                <FormField
+                                    control={form.control}
+                                    name="problemStatement"
+                                    render={({ field }) => (
+                                        <FormItem className="text-left">
+                                            <FormLabel>Problem Statement</FormLabel>
+                                            <FormControl>
+                                                <Textarea
+                                                    placeholder="Write the Detailed Description Here"
+                                                    className="h-[150px]"
+                                                    {...field}
+                                                />
+                                            </FormControl>
+                                            <FormMessage />
+                                        </FormItem>
+                                    )}
+                                />
+
+                                <FormField
+                                    control={form.control}
+                                    name="constraints"
+                                    render={({ field }) => (
+                                        <FormItem className="text-left">
+                                            <FormLabel>Constraints</FormLabel>
+                                            <FormControl>
+                                                <Textarea
+                                                    placeholder="Write the Constraints Here"
+                                                    className="min-h-[100px]"
+                                                    {...field}
+                                                />
+                                            </FormControl>
+                                            <FormMessage />
+                                        </FormItem>
+                                    )}
+                                />
+
+                                <FormField
+                                    control={form.control}
+                                    name="difficulty"
+                                    render={({ field }) => (
+                                        <FormItem className="space-y-3 text-left">
+                                            <FormLabel>Difficulty</FormLabel>
+                                            <FormControl>
+                                                <RadioGroup
+                                                    onValueChange={field.onChange}
+                                                    defaultValue={field.value}
+                                                    disabled={isLocked}
+                                                    className="flex space-y-1"
+                                                >
+                                                    {(['Easy', 'Medium', 'Hard'] as const).map(
+                                                        (level) => (
+                                                            <FormItem
+                                                                key={level}
+                                                                className="flex items-center space-x-1 space-y-0 ml-2"
+                                                            >
+                                                                <FormControl>
+                                                                    <RadioGroupItem
+                                                                        value={level}
+                                                                        className="text-primary border-primary"
+                                                                    />
+                                                                </FormControl>
+                                                                <FormLabel className="font-normal">
+                                                                    {level}
+                                                                </FormLabel>
+                                                            </FormItem>
+                                                        )
+                                                    )}
+                                                </RadioGroup>
+                                            </FormControl>
+                                            <FormMessage />
+                                        </FormItem>
+                                    )}
+                                />
+
+                                <FormField
+                                    control={form.control}
+                                    name="topics"
+                                    render={({ field }) => (
+                                        <FormItem className="text-left w-full !mb-12">
+                                            <FormLabel>Topics</FormLabel>
+                                            <Select
+                                                value={
+                                                    field.value && field.value !== 0
+                                                        ? tags.find((tag: any) => tag.id === field.value)?.tagName || ''
+                                                        : ''
+                                                }
+                                                onValueChange={(value) => {
+                                                    const selectedTag = tags.find(
+                                                        (tag: any) =>
+                                                            tag?.tagName === value
+                                                    )
+                                                    if (selectedTag) {
+                                                        field.onChange(
+                                                            selectedTag.id
+                                                        )
+                                                    }
+                                                }}
+                                                disabled={isLocked}
+                                            >
+                                                <FormControl>
+                                                    <SelectTrigger>
+                                                        <SelectValue placeholder="Choose Topic" />
+                                                    </SelectTrigger>
+                                                </FormControl>
+                                                <SelectContentWithScrollArea>
+                                                    {tags
+                                                        .filter((tag: any) => tag.id !== -1) // Filter out "All Topics"
+                                                        .map((tag: any) => (
+                                                            <SelectItem
+                                                                key={tag.id}
+                                                                value={tag?.tagName}
+                                                            >
+                                                                {tag?.tagName}
+                                                            </SelectItem>
+                                                        ))}
+                                                </SelectContentWithScrollArea>
+                                            </Select>
+                                            <FormMessage />
+                                        </FormItem>
+                                    )}
+                                />
+                            </fieldset>
                         </TabsContent>
 
-                        {/* Test Cases Tab */}
+                        {/* Test Cases Tab: choose the setup here; the cases themselves are added on a separate page. */}
                         <TabsContent
                             value="testcases"
-                            className="space-y-4 mt-6 mb-12"
+                            className="space-y-4 mt-6 mb-12 text-left"
                         >
-                            <div className="text-left">
-                                {testCases.map((testCase, testCaseIndex) => (
-                                    <div
-                                        key={testCase.id}
-                                        className="my-4 p-4 border rounded-lg border-border bg-muted-light"
-                                    >
-                                        <h3 className="text-lg font-semibold mb-3 text-foreground">
-                                            Test Case {testCaseIndex + 1}
-                                        </h3>
+                            <fieldset
+                                disabled={isLocked}
+                                className="min-w-0 rounded-lg border border-border bg-card p-4"
+                            >
+                                <h3 className="text-lg font-semibold text-foreground">
+                                    Inputs and output
+                                </h3>
+                                <p className="text-sm text-muted-foreground mb-4">
+                                    Choose the name and data type of each input and the data type of the output. Every test case follows this.
+                                </p>
 
-                                        {/* Input Section */}
-                                        <div className="mb-4">
-                                            <h4 className="text-sm font-semibold mb-2">
-                                                Input
-                                            </h4>
-                                            <div className="space-y-2">
-                                                {testCase.inputs.map(
-                                                    (input, inputIndex) => (
-                                                        <div
-                                                            key={input.id}
-                                                            className="flex items-center gap-2"
-                                                        >
-                                                            <InputTypeSelect
-                                                                testCaseIndex={
-                                                                    testCaseIndex
-                                                                }
-                                                                inputIndex={
-                                                                    inputIndex
-                                                                }
-                                                                currentType={
-                                                                    input.type
-                                                                }
-                                                            />
-
-                                                            <Input
-                                                                placeholder={getPlaceholder(
-                                                                    input.type
-                                                                )}
-                                                                value={
-                                                                    input.value
-                                                                }
-                                                                onChange={(e) =>
-                                                                    handleInputChange(
-                                                                        e,
-                                                                        testCaseIndex,
-                                                                        inputIndex,
-                                                                        testCases,
-                                                                        setTestCases
-                                                                    )
-                                                                }
-                                                                className={
-                                                                    input.type ===
-                                                                        'jsonType'
-                                                                        ? 'hidden'
-                                                                        : ''
-                                                                }
-                                                            />
-                                                            {input.type ===
-                                                                'jsonType' && (
-                                                                    <Textarea
-                                                                        required
-                                                                        placeholder={`(Enter with brackets) - Object/ Array/ Array of Objects/ 2D Arrays.\nNote - Key should be in double quotes. Eg - {"Age": 25} or [{"Name": "John"}, {"Age": 25}] or {} or []`}
-                                                                        value={
-                                                                            input.value
-                                                                        }
-                                                                        onChange={(
-                                                                            e
-                                                                        ) =>
-                                                                            handleInputChange(
-                                                                                e,
-                                                                                testCaseIndex,
-                                                                                inputIndex,
-                                                                                testCases,
-                                                                                setTestCases
-                                                                            )
-                                                                        }
-                                                                        className="mt-2 overflow-auto"
-                                                                    />
-                                                                )}
-
-                                                            {testCase.inputs
-                                                                .length > 1 &&
-                                                                testCaseIndex ===
-                                                                0 && (
-                                                                    <X
-                                                                        className="cursor-pointer text-red-500 hover:text-red-700"
-                                                                        onClick={() => {
-                                                                            if (
-                                                                                testCaseIndex ===
-                                                                                0
-                                                                            ) {
-                                                                                const newTestCases =
-                                                                                    testCases.map(
-                                                                                        (
-                                                                                            tc
-                                                                                        ) => ({
-                                                                                            ...tc,
-                                                                                            inputs: tc.inputs.filter(
-                                                                                                (
-                                                                                                    _,
-                                                                                                    idx
-                                                                                                ) =>
-                                                                                                    idx !==
-                                                                                                    inputIndex
-                                                                                            ),
-                                                                                        })
-                                                                                    )
-                                                                                setTestCases(
-                                                                                    newTestCases
-                                                                                )
-                                                                            } else {
-                                                                                handleRemoveInput(
-                                                                                    testCase.id,
-                                                                                    input.id
-                                                                                )
-                                                                            }
-                                                                        }}
-                                                                    />
-                                                                )}
-                                                        </div>
-                                                    )
-                                                )}
-                                                {testCaseIndex === 0 && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    {inputFields.map((inputField, index) => (
+                                        <div
+                                            key={inputField.id}
+                                            className="rounded-md border border-border p-3"
+                                        >
+                                            <div className="flex items-center justify-between min-h-8 mb-2">
+                                                <span className="text-sm font-semibold">
+                                                    Input {index + 1}
+                                                </span>
+                                                {inputFields.length > MIN_TEST_INPUTS && !isLocked && (
                                                     <Button
                                                         type="button"
-                                                        onClick={() =>
-                                                            handleAddInputType(
-                                                                testCase.id
-                                                            )
-                                                        }
-                                                        className="mt-2 text-muted-foreground border border-input bg-background hover:border-[rgb(81,134,114)]"
-                                                        disabled={
-                                                            testCase.inputs
-                                                                .length >=
-                                                            inputTypes.length
-                                                        }
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                                        aria-label={`Remove input ${index + 1}`}
+                                                        onClick={() => removeInput(index)}
                                                     >
-                                                        <Plus
-                                                            size={16}
-                                                            className="mr-2"
-                                                        />
-                                                        Add Input
+                                                        <Trash2 size={16} />
                                                     </Button>
                                                 )}
                                             </div>
-                                        </div>
-
-                                        {/* Output Section */}
-                                        <div>
-                                            <h4 className="text-sm font-semibold mb-2">
-                                                Output
-                                            </h4>
-                                            <div className="flex items-center gap-2">
-                                                <Select
-                                                    value={testCase.output.type}
-                                                    onValueChange={(
-                                                        newType
-                                                    ) => {
-                                                        if (
-                                                            testCaseIndex === 0
-                                                        ) {
-                                                            const newTestCases =
-                                                                testCases.map(
-                                                                    (tc) => ({
-                                                                        ...tc,
-                                                                        output: {
-                                                                            ...tc.output,
-                                                                            type: newType,
-                                                                            value: '',
-                                                                        },
-                                                                    })
-                                                                )
-                                                            setTestCases(
-                                                                newTestCases
-                                                            )
-                                                        }
-                                                    }}
-                                                    disabled={
-                                                        testCaseIndex !== 0
-                                                    }
-                                                >
-                                                    <SelectTrigger className="w-[180px]">
-                                                        <SelectValue placeholder="Output Type" />
-                                                    </SelectTrigger>
-                                                    <SelectContent>
-                                                        {outputTypes.map(
-                                                            (type) => (
-                                                                <SelectItem
-                                                                    key={type}
-                                                                    value={type}
-                                                                >
-                                                                    {type}
-                                                                </SelectItem>
-                                                            )
-                                                        )}
-                                                    </SelectContent>
-                                                </Select>
-
-                                                {testCase.output.type ===
-                                                    'jsonType' ? (
-                                                    <Textarea
-                                                        required
-                                                        placeholder={`(Enter with brackets) - Object/ Array/ Array of Objects/ 2D Arrays.\nNote - Key should be in double quotes. Eg - {"Age": 25} or [{"Name": "John"}, {"Age": 25}] or {} or []`}
-                                                        value={
-                                                            testCase.output
-                                                                .value
-                                                        }
-                                                        onChange={(e) => {
-                                                            const newValue =
-                                                                e.target.value
-                                                            if (
-                                                                !validateFieldValue(
-                                                                    newValue,
-                                                                    testCase
-                                                                        .output
-                                                                        .type
-                                                                )
-                                                            ) {
-                                                                return
-                                                            }
-                                                            const newTestCases =
-                                                                [...testCases]
-                                                            newTestCases[
-                                                                testCaseIndex
-                                                            ].output.value =
-                                                                newValue
-                                                            setTestCases(
-                                                                newTestCases
-                                                            )
-                                                        }}
-                                                        className="flex-grow overflow-auto"
-                                                    />
-                                                ) : (
-                                                    <Input
-                                                        placeholder={getPlaceholder(
-                                                            testCase.output.type
-                                                        )}
-                                                        value={
-                                                            testCase.output
-                                                                .value
-                                                        }
-                                                        onChange={(e) => {
-                                                            const newValue =
-                                                                e.target.value
-                                                            if (
-                                                                [
-                                                                    'int',
-                                                                    'float',
-                                                                    'str',
-                                                                ].includes(
-                                                                    testCase
-                                                                        .output
-                                                                        .type
-                                                                )
-                                                            ) {
-                                                                if (
-                                                                    !validateOutputValue(
-                                                                        newValue,
-                                                                        testCase
-                                                                            .output
-                                                                            .type
-                                                                    )
-                                                                ) {
-                                                                    return
-                                                                }
-                                                            } else if (
-                                                                !validateFieldValue(
-                                                                    newValue,
-                                                                    testCase
-                                                                        .output
-                                                                        .type
-                                                                )
-                                                            ) {
-                                                                return
-                                                            }
-                                                            const newTestCases =
-                                                                [...testCases]
-                                                            newTestCases[
-                                                                testCaseIndex
-                                                            ].output.value =
-                                                                newValue
-                                                            setTestCases(
-                                                                newTestCases
-                                                            )
-                                                        }}
-                                                        className="flex-grow"
-                                                    />
-                                                )}
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <FormField
+                                                    control={form.control}
+                                                    name={`inputs.${index}.name`}
+                                                    render={({ field }) => (
+                                                        <FormItem>
+                                                            <FormLabel className="text-xs text-muted-foreground">
+                                                                Name
+                                                            </FormLabel>
+                                                            <FormControl>
+                                                                <Input
+                                                                    placeholder="e.g. nums"
+                                                                    autoComplete="off"
+                                                                    spellCheck={false}
+                                                                    {...field}
+                                                                />
+                                                            </FormControl>
+                                                            <FormMessage />
+                                                        </FormItem>
+                                                    )}
+                                                />
+                                                <FormField
+                                                    control={form.control}
+                                                    name={`inputs.${index}.type`}
+                                                    render={({ field }) => (
+                                                        <FormItem>
+                                                            <FormLabel className="text-xs text-muted-foreground">
+                                                                Type
+                                                            </FormLabel>
+                                                            <Select
+                                                                value={field.value}
+                                                                onValueChange={field.onChange}
+                                                                disabled={isLocked}
+                                                            >
+                                                                <FormControl>
+                                                                    <SelectTrigger>
+                                                                        <SelectValue placeholder="Input type" />
+                                                                    </SelectTrigger>
+                                                                </FormControl>
+                                                                <SelectContent>
+                                                                    {CODING_DATA_TYPES.map((type) => (
+                                                                        <SelectItem key={type} value={type}>
+                                                                            {type}
+                                                                        </SelectItem>
+                                                                    ))}
+                                                                </SelectContent>
+                                                            </Select>
+                                                            <FormMessage />
+                                                        </FormItem>
+                                                    )}
+                                                />
                                             </div>
                                         </div>
+                                    ))}
+                                </div>
 
-                                        {testCases.length > 2 && (
-                                            <Button
-                                                variant="ghost"
-                                                className="mt-4 text-destructive hover:text-destructive"
-                                                onClick={() =>
-                                                    handleRemoveTestCase(
-                                                        testCase.id
-                                                    )
-                                                }
-                                            >
-                                                <X size={16} className="mr-2" />
-                                                Remove Test Case
-                                            </Button>
+                                <div className="flex items-center gap-3 mt-4">
+                                    {!isLocked && (
+                                        <Button
+                                            type="button"
+                                            onClick={handleAddInput}
+                                            disabled={inputFields.length >= MAX_TEST_INPUTS}
+                                            className="text-muted-foreground border border-input bg-background hover:bg-accent hover:text-accent-foreground"
+                                        >
+                                            <Plus size={16} className="mr-2" />
+                                            Add Input
+                                        </Button>
+                                    )}
+                                    <span className="text-xs text-muted-foreground">
+                                        {inputFields.length} of {MAX_TEST_INPUTS} inputs
+                                    </span>
+                                </div>
+
+                                <Separator className="my-5" />
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                                    <FormField
+                                        control={form.control}
+                                        name="outputType"
+                                        render={({ field }) => (
+                                            <FormItem>
+                                                <FormLabel>Output type</FormLabel>
+                                                <Select
+                                                    value={field.value}
+                                                    onValueChange={field.onChange}
+                                                    disabled={isLocked}
+                                                >
+                                                    <FormControl>
+                                                        <SelectTrigger>
+                                                            <SelectValue placeholder="Output type" />
+                                                        </SelectTrigger>
+                                                    </FormControl>
+                                                    <SelectContent>
+                                                        {CODING_DATA_TYPES.map((type) => (
+                                                            <SelectItem key={type} value={type}>
+                                                                {type}
+                                                            </SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                </Select>
+                                                <FormMessage />
+                                            </FormItem>
                                         )}
-                                    </div>
-                                ))}
+                                    />
+                                    <FormField
+                                        control={form.control}
+                                        name="testCount"
+                                        render={({ field }) => (
+                                            <FormItem>
+                                                <FormLabel>Number of test cases</FormLabel>
+                                                <FormControl>
+                                                    <Input
+                                                        type="text"
+                                                        inputMode="numeric"
+                                                        autoComplete="off"
+                                                        maxLength={2}
+                                                        placeholder={`${MIN_TEST_CASES} to ${MAX_TEST_CASES}`}
+                                                        {...field}
+                                                        onChange={(e) =>
+                                                            field.onChange(
+                                                                sanitizeTestCountInput(e.target.value)
+                                                            )
+                                                        }
+                                                    />
+                                                </FormControl>
+                                                <FormMessage />
+                                                <p className="text-xs text-muted-foreground">
+                                                    Between {MIN_TEST_CASES} and {MAX_TEST_CASES}.
+                                                </p>
+                                            </FormItem>
+                                        )}
+                                    />
+                                </div>
+                            </fieldset>
 
-                                <Button
-                                    type="button"
-                                    className="mt-4 text-primary bg-background hover:bg-accent hover:text-accent-foreground"
-                                    onClick={handleAddTestCase}
+                            {createdQuestion ? (
+                                <div
+                                    role="status"
+                                    className="flex items-center justify-between gap-4 rounded-lg border border-border bg-card p-4"
                                 >
-                                    <Plus size={20} className="mr-2" />
-                                    Add Test Case
-                                </Button>
-                            </div>
-
-                            {/* Navigation & Submit Buttons */}
-                            <div className="flex justify-end">
-                                <div className="flex gap-2">
+                                    <div className="flex items-start gap-3">
+                                        <CheckCircle2
+                                            size={20}
+                                            className="mt-0.5 shrink-0 text-primary"
+                                        />
+                                        <div>
+                                            <p className="font-semibold text-foreground">
+                                                Question saved
+                                            </p>
+                                            <p className="text-sm text-muted-foreground">
+                                                Test cases are added next, one at a time, on a separate page.
+                                            </p>
+                                        </div>
+                                    </div>
                                     <Button
                                         type="button"
                                         variant="outline"
                                         onClick={() => setIsDialogOpen(false)}
                                     >
-                                        Cancel
-                                    </Button>
-                                    <Button
-                                        type="button" // Change from "submit" to "button"
-                                        onClick={handleButtonClick} // Add onClick handler
-                                        disabled={loading}
-                                    >
-                                        {loading ? 'Creating...' : 'Create Question'}
+                                        Close
                                     </Button>
                                 </div>
-                            </div>
+                            ) : (
+                                <>
+                                    <p className="text-sm text-muted-foreground">
+                                        Saving creates the question first. You then add its test cases one at a time on a separate page.
+                                    </p>
+                                    <div className="flex justify-end gap-2">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            onClick={() => setIsDialogOpen(false)}
+                                        >
+                                            Cancel
+                                        </Button>
+                                        <Button type="submit" disabled={loading}>
+                                            {loading ? 'Creating...' : 'Create Question'}
+                                        </Button>
+                                    </div>
+                                </>
+                            )}
                         </TabsContent>
                     </Tabs>
                 </form>

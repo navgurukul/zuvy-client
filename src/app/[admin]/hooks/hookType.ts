@@ -260,30 +260,40 @@ export type CreateClassResponse = {
 
 
 // useCreateCodingQuestion
+// The question is created with its details only. Test cases are added later
+// through an upload session, so they are not part of this request.
 export interface CreateCodingQuestionData {
   title: string;
   description: string;
   difficulty: 'Easy' | 'Medium' | 'Hard';
   tagId: number;
   constraints: string;
-  testCases: Array<{
-    inputs: Array<{
-      parameterType: string;
-      parameterValue: any;
-      parameterName: string;
-    }>;
-    expectedOutput: {
-      parameterType: string;
-      parameterValue: any;
-    };
-  } | null>;
   createdAt: string;
   updatedAt: string;
-  content: any;
+  content: Record<string, unknown>;
+}
+
+/** The saved question returned under `data` by the create request. */
+export interface CreatedCodingQuestion {
+  id: number;
+  title: string;
+  difficulty: 'Easy' | 'Medium' | 'Hard';
+  tagId: number;
+}
+
+/**
+ * The test setup chosen with the question details. It is sent later, when the
+ * test upload session is opened for the created question.
+ */
+export interface CodingTestPlan {
+  inputs: Array<{ name: string; type: string }>;
+  output: string;
+  testCount: number;
 }
 
 export interface UseCreateCodingQuestionReturn {
-  createQuestion: (data: CreateCodingQuestionData) => Promise<boolean>;
+  /** Resolves to the created question, or null if the request failed. */
+  createQuestion: (data: CreateCodingQuestionData) => Promise<CreatedCodingQuestion | null>;
   loading: boolean;
   error: string | null;
 }
