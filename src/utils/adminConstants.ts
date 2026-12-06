@@ -31,6 +31,57 @@ export const MAX_TEST_INPUTS = 20
  */
 export const INPUT_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 
+/**
+ * Size limits for test cases, counted in UTF-8 bytes (the server has the same
+ * limits). The inputs of one test case include the line breaks between values.
+ */
+export const TEST_CASE_SIZE_LIMITS = {
+    INPUT_BYTES: 5 * 1024 * 1024,
+    OUTPUT_BYTES: 1 * 1024 * 1024,
+    TOTAL_BYTES: 30 * 1024 * 1024,
+} as const
+
+/** A size meter turns amber once this share of its limit is used. */
+export const SIZE_METER_WARNING_RATIO = 0.8
+
+/**
+ * Values longer than this are shown shortened and read-only, so very large
+ * values don't slow the page down. The full value is kept and saved.
+ */
+export const LARGE_VALUE_PREVIEW_CHARS = 1000
+
+/**
+ * Types written as JSON. Their values may span several lines (the server
+ * compacts them to one line). All other types are one line of text.
+ */
+export const JSON_DATA_TYPES: ReadonlyArray<string> = [
+    'arrayOfnum',
+    'arrayOfStr',
+    'arrayOfChar',
+    'arrayOfObj',
+    'object',
+    'map',
+    'jsonType',
+]
+
+/**
+ * Whole-number types and their allowed range, the same as the server's. Kept
+ * as text because the largest ones do not fit in a JavaScript number.
+ */
+export const INTEGER_TYPE_RANGES: Readonly<Record<string, readonly [string, string]>> = {
+    int: ['-2147483648', '2147483647'],
+    long: ['-9223372036854775808', '9223372036854775807'],
+    short: ['-32768', '32767'],
+    byte: ['-128', '127'],
+}
+
+/** Patterns for one-line values, the same as the server's checks. */
+export const TEST_VALUE_PATTERNS = {
+    INTEGER: /^[+-]?\d+$/,
+    DECIMAL: /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/,
+    BOOLEAN: /^(true|false)$/i,
+} as const
+
 /** Prefix for the default input names: input1, input2, ... */
 export const DEFAULT_INPUT_NAME_PREFIX = 'input'
 

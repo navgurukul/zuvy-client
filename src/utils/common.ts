@@ -23,3 +23,31 @@ export const formatBytes = (bytes: number): string => {
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
+
+/**
+ * How many bytes a text takes in UTF-8 (what the server counts), without
+ * copying it. Fast enough for texts of several MB.
+ */
+export const getUtf8ByteLength = (text: string): number => {
+    let bytes = 0
+    for (let i = 0; i < text.length; i++) {
+        const code = text.charCodeAt(i)
+        if (code < 0x80) bytes += 1
+        else if (code < 0x800) bytes += 2
+        else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+            // A surrogate pair (for example an emoji) is one 4-byte character.
+            const next = text.charCodeAt(i + 1)
+            if (next >= 0xdc00 && next <= 0xdfff) {
+                bytes += 4
+                i++
+            } else {
+                bytes += 3
+            }
+        } else bytes += 3
+    }
+    return bytes
+}
+
+/** Turns Windows (\r\n) and old Mac (\r) line breaks into \n. */
+export const normalizeLineBreaks = (text: string) =>
+    text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text

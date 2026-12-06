@@ -2,6 +2,7 @@ import type {
   ActiveTestSet,
   CodingTestPlan,
   TestCasesChannelMessage,
+  TestCaseSizes,
   TestCaseStatus,
   TestFieldNote,
   UseActiveTestSetReturn,
@@ -284,6 +285,26 @@ export interface TestCaseEntryFormProps {
    * value; highlighted).
    */
   fieldNotes?: TestFieldNote[];
+}
+
+// TestValueInput
+export interface TestValueInputProps {
+  id: string;
+  /** The full value. Only its start is shown when it is very long. */
+  value: string;
+  placeholder?: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+  /** True when the field has an error message. */
+  invalid: boolean;
+  /** Id of the field's error message, if any. */
+  errorId?: string;
+  className?: string;
+}
+
+// TestSizeMeters
+export interface TestSizeMetersProps {
+  sizes: TestCaseSizes;
 }
 
 // TestUploadLauncher

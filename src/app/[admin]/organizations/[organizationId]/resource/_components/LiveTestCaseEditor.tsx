@@ -2,7 +2,9 @@
 
 import { Loader2, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { LARGE_VALUE_PREVIEW_CHARS } from '@/utils/adminConstants'
 import TestCaseEntryForm from './TestCaseEntryForm'
+import TestSizeMeters from './TestSizeMeters'
 import { LiveTestCaseEditorProps } from './adminResourceComponentType'
 
 /**
@@ -27,6 +29,9 @@ export default function LiveTestCaseEditor({
                     <Lock size={14} className="mt-0.5 shrink-0" />
                     Only this test case changes, and it keeps its number. Data
                     types are locked. Saving makes the change live straight away.
+                    Long values show only the first{' '}
+                    {LARGE_VALUE_PREVIEW_CHARS.toLocaleString()} characters; use
+                    Clear to replace one.
                 </p>
             </div>
 
@@ -43,14 +48,17 @@ export default function LiveTestCaseEditor({
                 </p>
             ) : (
                 values.length > 0 && (
-                    <TestCaseEntryForm
-                        inputs={inputs}
-                        outputType={outputType}
-                        values={values}
-                        fieldErrors={fieldErrors}
-                        onChange={edit.updateValue}
-                        disabled={saving}
-                    />
+                    <>
+                        <TestSizeMeters sizes={edit.sizes} />
+                        <TestCaseEntryForm
+                            inputs={inputs}
+                            outputType={outputType}
+                            values={values}
+                            fieldErrors={fieldErrors}
+                            onChange={edit.updateValue}
+                            disabled={saving}
+                        />
+                    </>
                 )
             )}
 

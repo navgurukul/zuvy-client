@@ -2,15 +2,16 @@
 
 import { Badge } from '@/components/ui/badge'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { getPlaceholder } from '@/utils/admin'
 import { TEST_FIELD_NOTE_LABELS } from '@/utils/adminConstants'
+import TestValueInput from './TestValueInput'
 import { TestCaseEntryFormProps } from './adminResourceComponentType'
 
 /**
  * The fields of one test case: a box per input (in order), then the expected
  * output. Each value goes in its own box; lists and objects are written as JSON.
+ * Very long values are shown shortened (see TestValueInput).
  */
 export default function TestCaseEntryForm({
     inputs,
@@ -57,15 +58,14 @@ export default function TestCaseEntryForm({
                                 </span>
                             )}
                         </div>
-                        <Textarea
+                        <TestValueInput
                             id={fieldId}
                             value={values[index] ?? ''}
-                            onChange={(event) => onChange(index, event.target.value)}
+                            onChange={(value) => onChange(index, value)}
                             placeholder={getPlaceholder(field.type)}
-                            spellCheck={false}
                             disabled={disabled}
-                            aria-invalid={Boolean(error)}
-                            aria-describedby={error ? errorId : undefined}
+                            invalid={Boolean(error)}
+                            errorId={error ? errorId : undefined}
                             className={cn(
                                 'min-h-[72px] font-mono text-sm',
                                 // A new or changed field gets a distinct background, so it is clear a new value is needed.

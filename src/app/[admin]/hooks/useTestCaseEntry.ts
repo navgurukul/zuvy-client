@@ -8,15 +8,18 @@ import {
     buildInputFileText,
     countSavedTestCases,
     getFirstUnsavedTestNumber,
+    getOtherTestFilesBytes,
     getTestCaseName,
+    getTestCaseSizeError,
+    getTestCaseValueErrors,
     getTestFileName,
     getUploadErrorFieldIndex,
     isTestCaseSaved,
-    isTestValueEmpty,
     splitInputFileText,
     toTestFileValue,
 } from '@/utils/codingQuestion'
 import { useTestUploadFiles } from './useTestUploadFiles'
+import { useTestCaseSizes } from './useTestCaseSizes'
 import {
     TestCaseStatus,
     TestUploadApiError,
@@ -120,6 +123,18 @@ export const useTestCaseEntry = ({
             emptyValues(),
         [drafts, savedValues, prefills, emptyValues]
     )
+
+    const currentValues = useMemo(
+        () => (currentTest === null ? [] : valuesOf(currentTest)),
+        [currentTest, valuesOf]
+    )
+    // Sizes for the meters and the limit check: this test case as typed, plus
+    // every other test case saved in the session.
+    const otherBytes = useMemo(
+        () => getOtherTestFilesBytes(files, currentTest),
+        [files, currentTest]
+    )
+    const sizes = useTestCaseSizes(currentValues, fieldTypes, otherBytes)
 
     const isChanged = useCallback(
         (testNumber: number) => {
@@ -341,16 +356,18 @@ export const useTestCaseEntry = ({
         const testNumber = currentTest
         const values = valuesOf(testNumber)
 
-        // Every input and the expected output need a value.
-        const missing: Record<number, string> = {}
-        values.forEach((value, index) => {
-            if (isTestValueEmpty(fieldTypes[index], value)) {
-                missing[index] = 'Enter a value.'
-            }
-        })
-        if (Object.keys(missing).length > 0) {
-            setFieldErrors(missing)
-            setSaveError('Fill in every value before saving.')
+        // Every value must be filled in and match its type, and the test case
+        // must fit the size limits. Nothing is uploaded until it does.
+        const invalid = getTestCaseValueErrors(fieldTypes, values)
+        if (Object.keys(invalid).length > 0) {
+            setFieldErrors(invalid)
+            setSaveError('Fix the highlighted values before saving.')
+            return
+        }
+        const sizeError = getTestCaseSizeError(sizes)
+        if (sizeError) {
+            setFieldErrors({})
+            setSaveError(sizeError)
             return
         }
 
@@ -423,6 +440,7 @@ export const useTestCaseEntry = ({
         isExpired,
         valuesOf,
         fieldTypes,
+        sizes,
         inputCount,
         files,
         uploadTestFile,
@@ -435,7 +453,6 @@ export const useTestCaseEntry = ({
         loadTest,
     ])
 
-    const currentValues = currentTest === null ? [] : valuesOf(currentTest)
     // Typed values that are not saved yet: an edited saved test case, or values
     // entered in a test case that was never saved.
     const hasUnsavedChanges = Object.entries(drafts).some(
@@ -450,6 +467,7 @@ export const useTestCaseEntry = ({
 
     return {
         currentTest,
+        sizes,
         currentValues,
         fieldTypes,
         fieldErrors,

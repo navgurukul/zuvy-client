@@ -33,7 +33,9 @@ import {
 } from '@/app/[admin]/hooks/hookType'
 import TestCaseEntryForm from '../../../_components/TestCaseEntryForm'
 import TestCaseNavigator from '../../../_components/TestCaseNavigator'
+import TestSizeMeters from '../../../_components/TestSizeMeters'
 import {
+    LARGE_VALUE_PREVIEW_CHARS,
     TEST_CASES_MESSAGE_TYPES,
     TEST_FIELD_NOTE_LABELS,
     TEST_UPLOAD_ERROR_CODES,
@@ -475,9 +477,13 @@ export default function CodingTestCasesPage() {
                     </p>
                 ) : (
                     <>
+                        <TestSizeMeters sizes={entry.sizes} />
                         <p className="text-sm text-muted-foreground">
                             Enter one value per box. Simple values go on one
-                            line; lists and objects are written as JSON.
+                            line; lists and objects are written as JSON. Long
+                            values show only the first{' '}
+                            {LARGE_VALUE_PREVIEW_CHARS.toLocaleString()}{' '}
+                            characters.
                         </p>
                         <TestCaseEntryForm
                             inputs={openSession.signature.inputs}

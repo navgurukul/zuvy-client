@@ -416,9 +416,21 @@ export interface UseTestUploadExpiryReturn {
  */
 export type TestCaseStatus = 'saved' | 'changed' | 'unsaved';
 
+/** Sizes in UTF-8 bytes, checked against TEST_CASE_SIZE_LIMITS. */
+export interface TestCaseSizes {
+  /** The `.in` file of the test case being edited, line breaks included. */
+  inBytes: number;
+  /** The `.out` file of the test case being edited. */
+  outBytes: number;
+  /** Every test case together, with this one as it is now. */
+  totalBytes: number;
+}
+
 export interface UseTestCaseEntryReturn {
   /** The test case being edited, or null when every test case is saved. */
   currentTest: number | null;
+  /** Sizes of the current test case and of all test cases, for the size meters. */
+  sizes: TestCaseSizes;
   /** Values of the current test case: one per input, then the expected output. */
   currentValues: string[];
   /** Data type of each value in `currentValues`. */
@@ -566,6 +578,8 @@ export interface UseLiveTestCaseEditReturn {
   editingTest: string | null;
   /** One value per input, then the expected output. */
   values: string[];
+  /** Sizes of the edited test case and of all live test cases with it, for the size meters. */
+  sizes: TestCaseSizes;
   fieldErrors: Record<number, string>;
   /** Message shown above the fields when loading or saving fails. */
   error: string | null;

@@ -6,13 +6,15 @@ import {
 } from '@/utils/adminConstants'
 import {
     buildInputFileText,
+    getTestCaseSizeError,
+    getTestCaseValueErrors,
     getUploadErrorFieldIndex,
     isLiveTestsOutOfDate,
-    isTestValueEmpty,
     splitInputFileText,
     toTestFileValue,
 } from '@/utils/codingQuestion'
 import { useOpenTestUpload } from './useOpenTestUpload'
+import { useTestCaseSizes } from './useTestCaseSizes'
 import { useTestUploadFiles } from './useTestUploadFiles'
 import { useCommitTestUpload } from './useCommitTestUpload'
 import { useAbandonTestUpload } from './useAbandonTestUpload'
@@ -92,6 +94,15 @@ export const useLiveTestCaseEdit = ({
         () => [...inputs.map((input) => input.type), outputType],
         [inputs, outputType]
     )
+
+    // Sizes for the meters and the limit check: the edited test case as typed,
+    // plus every other live test case.
+    const otherBytes = useMemo(() => {
+        if (!activeSet) return 0
+        const test = activeSet.tests.find((item) => item.name === editingTest)
+        return activeSet.totalBytes - (test ? test.in.bytes + test.out.bytes : 0)
+    }, [activeSet, editingTest])
+    const sizes = useTestCaseSizes(values, fieldTypes, otherBytes)
 
     const resetEdit = useCallback(() => {
         editRunRef.current++
@@ -177,16 +188,18 @@ export const useLiveTestCaseEdit = ({
         if (!editingTest || !activeSet || !liveText || saving || loading) return
         const testName = editingTest
 
-        // Every input and the expected output need a value.
-        const missing: Record<number, string> = {}
-        values.forEach((value, index) => {
-            if (isTestValueEmpty(fieldTypes[index], value)) {
-                missing[index] = 'Enter a value.'
-            }
-        })
-        if (Object.keys(missing).length > 0) {
-            setFieldErrors(missing)
-            setError('Fill in every value before saving.')
+        // Every value must be filled in and match its type, and the test case
+        // must fit the size limits. Nothing is sent until it does.
+        const invalid = getTestCaseValueErrors(fieldTypes, values)
+        if (Object.keys(invalid).length > 0) {
+            setFieldErrors(invalid)
+            setError('Fix the highlighted values before saving.')
+            return
+        }
+        const sizeError = getTestCaseSizeError(sizes)
+        if (sizeError) {
+            setFieldErrors({})
+            setError(sizeError)
             return
         }
 
@@ -285,6 +298,7 @@ export const useLiveTestCaseEdit = ({
         resetEdit,
         saving,
         showSaveError,
+        sizes,
         uploadTestFile,
         values,
     ])
@@ -292,6 +306,7 @@ export const useLiveTestCaseEdit = ({
     return {
         editingTest,
         values,
+        sizes,
         fieldErrors,
         error,
         loading,

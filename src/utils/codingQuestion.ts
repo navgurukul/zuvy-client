@@ -3,16 +3,23 @@ import {
     CODING_DATA_TYPES,
     DEFAULT_INPUT_NAME_PREFIX,
     INPUT_NAME_PATTERN,
+    INTEGER_TYPE_RANGES,
+    JSON_DATA_TYPES,
+    LARGE_VALUE_PREVIEW_CHARS,
     MAX_TEST_CASES,
     MAX_TEST_INPUTS,
     MIN_TEST_CASES,
     MIN_TEST_INPUTS,
+    TEST_CASE_SIZE_LIMITS,
     TEST_CASES_WINDOW_NAME_PREFIX,
     TEST_FILE_KINDS,
     TEST_UPLOAD_ERROR_CODES,
+    TEST_VALUE_PATTERNS,
 } from './adminConstants'
+import { formatBytes, getUtf8ByteLength, normalizeLineBreaks } from './common'
 import type {
     ActiveTestSet,
+    TestCaseSizes,
     TestSetupChange,
     TestSetupInput,
     TestUploadApiError,
@@ -312,19 +319,212 @@ export const getTestFileName = (
     kind: (typeof TEST_FILE_KINDS)[keyof typeof TEST_FILE_KINDS]
 ) => `${getTestCaseName(testNumber)}.${kind}`
 
+/** Strings and characters are kept exactly as typed, because spaces can matter. */
+const isTextDataType = (type: string) => type === 'str' || type === 'char'
+
 /**
- * The text saved for one value. Strings are kept as typed (only Windows line
- * endings are changed to "\n"), because spaces can matter. Other values are
- * trimmed, and booleans are lower-cased.
+ * The text saved for one value. Strings and characters are kept as typed (only
+ * Windows line endings are changed to "\n"). Other values are trimmed, and
+ * booleans are lower-cased.
  */
 export const toTestFileValue = (type: string, value: string) => {
-    if (type === 'str') return value.replace(/\r\n/g, '\n')
+    if (isTextDataType(type)) return normalizeLineBreaks(value)
     return type === 'bool' ? value.trim().toLowerCase() : value.trim()
 }
 
-/** A value is missing when it is empty (or only spaces, for non-string types). */
+/** A value is missing when it is empty (or only spaces, for non-text types). */
 export const isTestValueEmpty = (type: string, value: string) =>
-    type === 'str' ? value.length === 0 : value.trim() === ''
+    isTextDataType(type) ? value.length === 0 : value.trim() === ''
+
+// ---- Checking test case values before they are saved ----
+// The same rules as the server, so mistakes show up under the field before
+// anything is uploaded. The server still checks every file.
+
+/** True for types written as JSON (lists and objects). */
+export const isJsonDataType = (type: string) => JSON_DATA_TYPES.includes(type)
+
+const isPlainObject = (value: unknown) =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** One character, counting an emoji as one. */
+const isOneCharacter = (text: string) =>
+    text.length > 0 && text.length <= 2 && Array.from(text).length === 1
+
+/** True when `text` is a whole number inside the type's range. */
+const isIntegerInRange = (
+    text: string,
+    [low, high]: readonly [string, string]
+) => {
+    if (!TEST_VALUE_PATTERNS.INTEGER.test(text)) return false
+    // A number with this many digits is out of every range. Checking this
+    // first skips a slow conversion of a huge pasted number.
+    if (text.replace(/^[+-]?0*/, '').length > 19) return false
+    const value = BigInt(text)
+    return value >= BigInt(low) && value <= BigInt(high)
+}
+
+/** What is wrong with the parsed value of a JSON type, or null when it fits. */
+const getJsonShapeError = (type: string, value: unknown): string | null => {
+    switch (type) {
+        case 'arrayOfnum':
+            return Array.isArray(value) &&
+                value.every((item) => typeof item === 'number')
+                ? null
+                : 'Must be a JSON list of numbers, like [1, 2, 3].'
+        case 'arrayOfStr':
+            return Array.isArray(value) &&
+                value.every((item) => typeof item === 'string')
+                ? null
+                : 'Must be a JSON list of texts, like ["a", "b"].'
+        case 'arrayOfChar':
+            return Array.isArray(value) &&
+                value.every(
+                    (item) => typeof item === 'string' && isOneCharacter(item)
+                )
+                ? null
+                : 'Must be a JSON list of single characters, like ["a", "b"].'
+        case 'arrayOfObj':
+            return Array.isArray(value) && value.every(isPlainObject)
+                ? null
+                : 'Must be a JSON list of objects, like [{"id": 1}].'
+        case 'object':
+        case 'map':
+            return isPlainObject(value)
+                ? null
+                : 'Must be a JSON object, like {"a": 1}.'
+        default:
+            // jsonType takes any JSON value.
+            return null
+    }
+}
+
+/**
+ * Checks one value against its data type. Returns a message for the admin,
+ * or null when the value is fine.
+ * - Every value is required.
+ * - JSON types must be valid JSON of the right shape, on one or more lines.
+ * - The expected output of type `str` can be any text, on several lines.
+ * - Every other value must be on one line.
+ */
+export const getTestValueError = (
+    type: string,
+    value: string,
+    isOutput: boolean
+): string | null => {
+    if (isTestValueEmpty(type, value)) return 'Enter a value.'
+
+    if (isJsonDataType(type)) {
+        let parsed: unknown
+        try {
+            parsed = JSON.parse(value)
+        } catch (error) {
+            const reason = error instanceof Error ? ` (${error.message})` : ''
+            return `Must be valid JSON${reason}.`
+        }
+        return getJsonShapeError(type, parsed)
+    }
+
+    if (type === 'str') {
+        return isOutput || !value.includes('\n')
+            ? null
+            : 'Must be on one line. Only an expected output of type str can have several lines.'
+    }
+
+    const text = type === 'char' ? value : value.trim()
+    if (text.includes('\n')) return 'Must be on one line.'
+
+    const range = INTEGER_TYPE_RANGES[type]
+    if (range) {
+        return isIntegerInRange(text, range)
+            ? null
+            : `Must be a whole number from ${range[0]} to ${range[1]}.`
+    }
+    switch (type) {
+        case 'float':
+        case 'double':
+            return TEST_VALUE_PATTERNS.DECIMAL.test(text)
+                ? null
+                : 'Must be a number, like 3 or 2.5.'
+        case 'bool':
+            return TEST_VALUE_PATTERNS.BOOLEAN.test(text)
+                ? null
+                : 'Must be true or false.'
+        case 'char':
+            return isOneCharacter(text) ? null : 'Must be exactly one character.'
+        default:
+            // A type this page does not know: the server checks it.
+            return null
+    }
+}
+
+/**
+ * Checks every value of a test case (the inputs, then the expected output).
+ * Returns the messages by field index; empty when everything is fine.
+ */
+export const getTestCaseValueErrors = (
+    fieldTypes: ReadonlyArray<string>,
+    values: ReadonlyArray<string>
+) => {
+    const errors: Record<number, string> = {}
+    const outputIndex = fieldTypes.length - 1
+    fieldTypes.forEach((type, index) => {
+        const error = getTestValueError(type, values[index] ?? '', index === outputIndex)
+        if (error) errors[index] = error
+    })
+    return errors
+}
+
+// ---- Test case sizes (UTF-8 bytes) ----
+
+/** Size of one value as it is saved (see toTestFileValue). */
+export const getTestValueBytes = (type: string, value: string) =>
+    getUtf8ByteLength(toTestFileValue(type, value))
+
+/** Size of an `.in` file from the size of each value: the values plus a line break between each. */
+export const getInputFileBytes = (valueBytes: ReadonlyArray<number>) =>
+    valueBytes.reduce((sum, bytes) => sum + bytes, 0) +
+    Math.max(0, valueBytes.length - 1)
+
+/** Size of every saved file in the session except the two files of one test case. */
+export const getOtherTestFilesBytes = (
+    files: Record<string, TestUploadFileMeta>,
+    testNumber: number | null
+) => {
+    const own =
+        testNumber === null
+            ? []
+            : [
+                  getTestFileName(testNumber, TEST_FILE_KINDS.INPUT),
+                  getTestFileName(testNumber, TEST_FILE_KINDS.OUTPUT),
+              ]
+    return Object.entries(files).reduce(
+        (sum, [fileName, meta]) =>
+            own.includes(fileName) ? sum : sum + (Number(meta.bytes) || 0),
+        0
+    )
+}
+
+/** A message when a test case is over a size limit, or null when it fits. */
+export const getTestCaseSizeError = ({
+    inBytes,
+    outBytes,
+    totalBytes,
+}: TestCaseSizes): string | null => {
+    if (inBytes > TEST_CASE_SIZE_LIMITS.INPUT_BYTES) {
+        return `The inputs of this test case are ${formatBytes(inBytes)}, above the ${formatBytes(TEST_CASE_SIZE_LIMITS.INPUT_BYTES)} limit. Make them smaller.`
+    }
+    if (outBytes > TEST_CASE_SIZE_LIMITS.OUTPUT_BYTES) {
+        return `The expected output is ${formatBytes(outBytes)}, above the ${formatBytes(TEST_CASE_SIZE_LIMITS.OUTPUT_BYTES)} limit. Make it smaller.`
+    }
+    if (totalBytes > TEST_CASE_SIZE_LIMITS.TOTAL_BYTES) {
+        return `All test cases together would be ${formatBytes(totalBytes)}, above the ${formatBytes(TEST_CASE_SIZE_LIMITS.TOTAL_BYTES)} limit. Make this or another test case smaller.`
+    }
+    return null
+}
+
+/** Shown under a value too long to show in full (see LARGE_VALUE_PREVIEW_CHARS). */
+export const getLargeValueNote = (characters: number) =>
+    `Long value (${characters.toLocaleString()} characters). Showing the first ${LARGE_VALUE_PREVIEW_CHARS.toLocaleString()}. The full value is kept and saved. Clear it to enter a different value.`
 
 /** True when two lists of test case values are exactly the same. */
 export const areSameTestValues = (
@@ -364,21 +564,38 @@ export const getUploadErrorFieldIndex = (
 // ---- Changing live test cases (edit and delete) ----
 
 /**
+ * Errors that mean the live test cases on screen are out of date: a newer
+ * version was published, a test session was opened, the inputs or output
+ * changed, the live test cases are gone, or fewer are left than shown.
+ */
+const OUT_OF_DATE_ERROR_CODES: ReadonlyArray<string> = [
+    TEST_UPLOAD_ERROR_CODES.VERSION_CONFLICT,
+    TEST_UPLOAD_ERROR_CODES.UPLOAD_IN_PROGRESS,
+    TEST_UPLOAD_ERROR_CODES.SIGNATURE_CHANGED,
+    TEST_UPLOAD_ERROR_CODES.NO_ACTIVE_TESTS,
+    TEST_UPLOAD_ERROR_CODES.TOO_FEW_TESTS,
+]
+
+/**
  * True when a change to the live test cases was refused because something
- * changed meanwhile: a newer version was published, or a test session was
- * opened. The screen must reload before the admin tries again.
+ * changed meanwhile. The screen must reload before the admin tries again.
  */
 export const isLiveTestsOutOfDate = (error: TestUploadApiError) =>
-    error.errorCode === TEST_UPLOAD_ERROR_CODES.VERSION_CONFLICT ||
-    error.errorCode === TEST_UPLOAD_ERROR_CODES.UPLOAD_IN_PROGRESS
+    Boolean(error.errorCode && OUT_OF_DATE_ERROR_CODES.includes(error.errorCode))
 
-/** A plain-English message for a refused edit or delete of a live test case. */
+/** A plain-English message, with what to do next, for a refused change to the live test cases. */
 export const getLiveTestChangeErrorMessage = (error: TestUploadApiError) => {
     switch (error.errorCode) {
         case TEST_UPLOAD_ERROR_CODES.VERSION_CONFLICT:
             return 'The live test cases were changed somewhere else meanwhile, so nothing was changed. The list has been reloaded. Check it and try again.'
         case TEST_UPLOAD_ERROR_CODES.UPLOAD_IN_PROGRESS:
             return 'A test session is open for this question, so nothing was changed. Publish or discard that session first.'
+        case TEST_UPLOAD_ERROR_CODES.SIGNATURE_CHANGED:
+            return 'The inputs or output of the live test cases were changed somewhere else, so nothing was changed. The list has been reloaded. Check it and try again.'
+        case TEST_UPLOAD_ERROR_CODES.NO_ACTIVE_TESTS:
+            return 'This question has no live test cases any more, so nothing was changed. The list has been reloaded. Set up its test cases again.'
+        case TEST_UPLOAD_ERROR_CODES.TOO_FEW_TESTS:
+            return `A question needs at least ${MIN_TEST_CASES} test cases, so this one was not deleted. The list has been reloaded. Add another test case before deleting this one.`
         default:
             return error.message
     }
