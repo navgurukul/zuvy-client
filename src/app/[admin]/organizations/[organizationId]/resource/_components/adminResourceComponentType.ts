@@ -1,6 +1,9 @@
 import type {
+  ActiveTestSet,
   CodingTestPlan,
+  TestCasesChannelMessage,
   TestCaseStatus,
+  TestFieldNote,
   UseActiveTestSetReturn,
   UseLiveTestCaseEditReturn,
   UseOpenTestUploadSessionReturn,
@@ -275,6 +278,12 @@ export interface TestCaseEntryFormProps {
   fieldErrors: Record<number, string>;
   onChange: (fieldIndex: number, value: string) => void;
   disabled: boolean;
+  /**
+   * Optional note per field when the test cases are being replaced with new
+   * inputs or types: 'prefilled' (old value filled in) or 'new' (needs a new
+   * value; highlighted).
+   */
+  fieldNotes?: TestFieldNote[];
 }
 
 // TestUploadLauncher
@@ -293,6 +302,20 @@ export interface LiveTestCasesProps {
   activeTestSet: UseActiveTestSetReturn;
   /** The question's open test session, if any (loaded by the edit form). */
   openTestSession: UseOpenTestUploadSessionReturn;
+}
+
+// TestSetupEditor (change inputs and types from the edit dialog)
+export interface TestSetupEditorProps {
+  questionId: number;
+  /** The live test cases, or null when the question has none yet. */
+  activeSet: ActiveTestSet | null;
+  onCancel: () => void;
+  /** Called after inputs were removed, or a test session was opened for the change. */
+  onApplied: () => void;
+  /** Called when the change was refused because the live test cases or the open session changed meanwhile. */
+  onOutOfDate: () => void;
+  /** Tells other tabs (the test-case page) that a session was opened. */
+  postMessage: (type: TestCasesChannelMessage['type'], uploadId?: string) => void;
 }
 
 // LiveTestCaseEditor

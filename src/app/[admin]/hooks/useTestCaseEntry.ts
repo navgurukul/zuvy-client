@@ -40,6 +40,12 @@ interface UseTestCaseEntryOptions {
     isExpired: boolean
     /** Called when the server says the session no longer accepts files. */
     onSessionEnded: (error: TestUploadApiError) => void
+    /**
+     * Optional starting values for a test case with nothing saved yet. Used
+     * when a session replaces the live test cases: values whose type did not
+     * change are filled in from the live test case (see useReplacementPrefill).
+     */
+    getPrefill?: (testNumber: number) => Promise<string[] | null>
 }
 
 /**
@@ -63,6 +69,7 @@ export const useTestCaseEntry = ({
     refetchSession,
     isExpired,
     onSessionEnded,
+    getPrefill,
 }: UseTestCaseEntryOptions): UseTestCaseEntryReturn => {
     const { uploadTestFile, readTestFile } = useTestUploadFiles(questionId)
 
@@ -87,6 +94,9 @@ export const useTestCaseEntry = ({
     const [drafts, setDrafts] = useState<Record<number, string[]>>({})
     // Values known to be saved in the session, by test number.
     const [savedValues, setSavedValues] = useState<Record<number, string[]>>({})
+    // Starting values filled in for the admin (see `getPrefill`), by test number.
+    // Kept apart from `drafts`, so they don't count as typed and unsaved.
+    const [prefills, setPrefills] = useState<Record<number, string[]>>({})
     const [fieldErrors, setFieldErrors] = useState<Record<number, string>>({})
     const [saveError, setSaveError] = useState<string | null>(null)
     const [saving, setSaving] = useState(false)
@@ -104,8 +114,11 @@ export const useTestCaseEntry = ({
 
     const valuesOf = useCallback(
         (testNumber: number) =>
-            drafts[testNumber] ?? savedValues[testNumber] ?? emptyValues(),
-        [drafts, savedValues, emptyValues]
+            drafts[testNumber] ??
+            savedValues[testNumber] ??
+            prefills[testNumber] ??
+            emptyValues(),
+        [drafts, savedValues, prefills, emptyValues]
     )
 
     const isChanged = useCallback(
@@ -152,6 +165,15 @@ export const useTestCaseEntry = ({
             const hasIn = Boolean(sessionFiles[inName])
             const hasOut = Boolean(sessionFiles[outName])
             if (!hasIn && !hasOut) {
+                // Nothing saved yet: start from the prefilled values, if any.
+                if (getPrefill) {
+                    setLoadingTest(true)
+                    const prefill = await getPrefill(testNumber)
+                    setLoadingTest(false)
+                    if (prefill) {
+                        setPrefills((previous) => ({ ...previous, [testNumber]: prefill }))
+                    }
+                }
                 setCurrentTest(testNumber)
                 return
             }
@@ -194,7 +216,7 @@ export const useTestCaseEntry = ({
             setDrafts((previous) => ({ ...previous, [testNumber]: values }))
             setCurrentTest(testNumber)
         },
-        [readTestFile, inputCount, onSessionEnded]
+        [readTestFile, inputCount, onSessionEnded, getPrefill]
     )
 
     // A new session (first load, replaced from another tab, or started again
@@ -208,6 +230,7 @@ export const useTestCaseEntry = ({
         }
 
         setSavedValues({})
+        setPrefills({})
         setFieldErrors({})
         setSaveError(null)
         uploadedTextRef.current = {}
@@ -238,13 +261,13 @@ export const useTestCaseEntry = ({
             setSaveError(null)
 
             // Values are already on this page: just show them.
-            if (drafts[testNumber]) {
+            if (drafts[testNumber] || prefills[testNumber]) {
                 setCurrentTest(testNumber)
                 return
             }
             await loadTest(testNumber, uploadId, files)
         },
-        [saving, loadingTest, uploadId, canOpen, drafts, files, loadTest]
+        [saving, loadingTest, uploadId, canOpen, drafts, prefills, files, loadTest]
     )
 
     const keepValuesForNextSession = useCallback(async () => {
@@ -280,6 +303,7 @@ export const useTestCaseEntry = ({
                 const values = [
                     ...(previous[currentTest] ??
                         savedValues[currentTest] ??
+                        prefills[currentTest] ??
                         emptyValues()),
                 ]
                 values[fieldIndex] = value
@@ -293,7 +317,7 @@ export const useTestCaseEntry = ({
                 return remaining
             })
         },
-        [currentTest, savedValues, emptyValues]
+        [currentTest, savedValues, prefills, emptyValues]
     )
 
     /** Turns a failed upload into a message under the right field, when the server says which one. */
@@ -386,8 +410,8 @@ export const useTestCaseEntry = ({
                 break
             }
         }
-        if (nextTest !== null && !drafts[nextTest]) {
-            // It may have one file saved already; load it.
+        if (nextTest !== null && !drafts[nextTest] && !prefills[nextTest]) {
+            // It may have one file saved already (or prefilled values); load it.
             await loadTest(nextTest, uploadId, freshSession.files)
         } else {
             setCurrentTest(nextTest)
@@ -407,6 +431,7 @@ export const useTestCaseEntry = ({
         refetchSession,
         isChanged,
         drafts,
+        prefills,
         loadTest,
     ])
 

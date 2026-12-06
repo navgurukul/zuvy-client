@@ -1,13 +1,23 @@
+import * as z from 'zod'
 import {
+    CODING_DATA_TYPES,
     DEFAULT_INPUT_NAME_PREFIX,
+    INPUT_NAME_PATTERN,
     MAX_TEST_CASES,
+    MAX_TEST_INPUTS,
+    MIN_TEST_CASES,
+    MIN_TEST_INPUTS,
     TEST_CASES_WINDOW_NAME_PREFIX,
     TEST_FILE_KINDS,
     TEST_UPLOAD_ERROR_CODES,
 } from './adminConstants'
 import type {
+    ActiveTestSet,
+    TestSetupChange,
+    TestSetupInput,
     TestUploadApiError,
     TestUploadFileMeta,
+    TestUploadSession,
 } from '@/app/[admin]/hooks/hookType'
 
 export const getAvailableInputTypes = <T extends string>(
@@ -108,6 +118,152 @@ export const sanitizeTestCountInput = (raw: string) => {
     }
     return digits
 }
+
+// ---- Test setup: inputs, output type and number of test cases ----
+
+/**
+ * Form rules for the test setup, shared by the create form and the edit
+ * dialog. Spread it into a zod object: `z.object({ ...testSetupSchemaShape })`.
+ * - `inputs`: 1 to 20, each with a valid, unique name and a data type. The
+ *   names become function parameters, so the server has the same rules.
+ *   `from` is used only in the edit dialog: the input's position in the live
+ *   test cases, or null for a new input.
+ * - `outputType`: the data type of the expected output.
+ * - `testCount`: kept as text while typing so the box can be empty.
+ */
+export const testSetupSchemaShape = {
+    inputs: z
+        .array(
+            z.object({
+                name: z
+                    .string()
+                    .min(1, 'Enter a name.')
+                    .regex(
+                        INPUT_NAME_PATTERN,
+                        'Start with a letter or _, then use only letters, digits or _.'
+                    ),
+                type: z.enum(CODING_DATA_TYPES),
+                from: z.number().nullable().optional(),
+            })
+        )
+        .min(MIN_TEST_INPUTS, `Add at least ${MIN_TEST_INPUTS} input.`)
+        .max(MAX_TEST_INPUTS, `You can add at most ${MAX_TEST_INPUTS} inputs.`)
+        .superRefine((inputs, ctx) => {
+            const seen = new Set<string>()
+            inputs.forEach((input, index) => {
+                if (seen.has(input.name)) {
+                    ctx.addIssue({
+                        code: z.ZodIssueCode.custom,
+                        path: [index, 'name'],
+                        message: 'This name is already used.',
+                    })
+                }
+                seen.add(input.name)
+            })
+        }),
+    outputType: z.enum(CODING_DATA_TYPES),
+    testCount: z
+        .string()
+        .min(1, `Enter a number from ${MIN_TEST_CASES} to ${MAX_TEST_CASES}.`)
+        .refine(
+            (value) =>
+                Number(value) >= MIN_TEST_CASES &&
+                Number(value) <= MAX_TEST_CASES,
+            `Enter a number from ${MIN_TEST_CASES} to ${MAX_TEST_CASES}.`
+        ),
+}
+
+/**
+ * Works out what a new test setup means for the live test cases, so the edit
+ * dialog knows which request to send:
+ * - 'none': nothing changed.
+ * - 'remove-inputs': only inputs were removed (same types, same output, same
+ *   count). Applied straight away with the remove-inputs endpoint.
+ * - 'add-tests': same inputs and output, more test cases. A session starts as
+ *   a copy of the live test cases, and the admin adds the new ones.
+ * - 'fewer-tests': same inputs and output, fewer test cases. Not done here:
+ *   the admin deletes test cases from the list instead.
+ * - 'start-empty': a type changed, an input was added, the output type
+ *   changed, or there are no live test cases. A session starts empty and every
+ *   test case is entered again (unchanged values are prefilled on the page).
+ *
+ * Existing inputs cannot be renamed in the edit dialog, so an input keeps its
+ * name; `from` says where it was in the live test cases.
+ */
+export const getTestSetupChange = (
+    live: Pick<ActiveTestSet, 'signature' | 'testCount'> | null,
+    next: { inputs: TestSetupInput[]; output: string; testCount: number }
+): TestSetupChange => {
+    if (!live) return { kind: 'start-empty' }
+
+    const liveInputs = live.signature.inputs
+    const kept = next.inputs.filter(
+        (input): input is TestSetupInput & { from: number } =>
+            input.from !== null && input.from !== undefined
+    )
+    const hasNewInputs = kept.length < next.inputs.length
+    const typesUnchanged =
+        kept.every((input) => liveInputs[input.from]?.type === input.type) &&
+        next.output === live.signature.output
+
+    if (!hasNewInputs && typesUnchanged) {
+        if (kept.length === liveInputs.length) {
+            if (next.testCount === live.testCount) return { kind: 'none' }
+            return next.testCount > live.testCount
+                ? { kind: 'add-tests' }
+                : { kind: 'fewer-tests' }
+        }
+        if (next.testCount === live.testCount) {
+            return {
+                kind: 'remove-inputs',
+                keep: kept.map(({ name, from }) => ({ name, from })),
+            }
+        }
+    }
+    return { kind: 'start-empty' }
+}
+
+/**
+ * True when a session replaces the live test cases with a different setup
+ * (new inputs or types). Its test cases start empty, and the page prefills
+ * the values whose type did not change.
+ */
+export const isReplacementSession = (
+    session: Pick<TestUploadSession, 'signature'>,
+    live: Pick<ActiveTestSet, 'signature'> | null
+) => {
+    if (!live) return false
+    const a = session.signature
+    const b = live.signature
+    return (
+        a.output !== b.output ||
+        a.inputs.length !== b.inputs.length ||
+        a.inputs.some(
+            (input, index) =>
+                input.name !== b.inputs[index].name ||
+                input.type !== b.inputs[index].type
+        )
+    )
+}
+
+/**
+ * For each field of a replacement session (its inputs, then the output), where
+ * its old value comes from: the position of the live input with the same name
+ * and type, `'output'` for an output whose type did not change, or null for a
+ * new or changed field that needs a new value.
+ */
+export const getPrefillSources = (
+    session: Pick<TestUploadSession, 'signature'>,
+    live: Pick<ActiveTestSet, 'signature'>
+): Array<number | 'output' | null> => [
+    ...session.signature.inputs.map((input) => {
+        const index = live.signature.inputs.findIndex(
+            (old) => old.name === input.name && old.type === input.type
+        )
+        return index >= 0 ? index : null
+    }),
+    session.signature.output === live.signature.output ? 'output' : null,
+]
 
 /**
  * Reads the error body sent by the test upload APIs

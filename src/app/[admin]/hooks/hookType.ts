@@ -510,6 +510,57 @@ export interface UseAbandonTestUploadReturn {
   abandoning: boolean;
 }
 
+// Changing the inputs and types of live test cases: useRemoveTestInputs,
+// useReplacementPrefill, getTestSetupChange
+
+/** One input row in the edit dialog's setup editor. */
+export interface TestSetupInput {
+  name: string;
+  type: string;
+  /** Its position in the live test cases, or null (or missing) for a new input. */
+  from?: number | null;
+}
+
+/** What a new test setup means for the live test cases (see getTestSetupChange). */
+export type TestSetupChange =
+  | { kind: 'none' }
+  | { kind: 'remove-inputs'; keep: Array<{ name: string; from: number }> }
+  | { kind: 'add-tests' }
+  | { kind: 'fewer-tests' }
+  | { kind: 'start-empty' };
+
+export type RemoveTestInputsResult =
+  | { result: TestUploadCommitResult; error?: undefined }
+  | { result?: undefined; error: TestUploadApiError };
+
+export interface UseRemoveTestInputsReturn {
+  /** Removes inputs from every live test case. `keep` lists the inputs to keep, in order, with their current positions. */
+  removeTestInputs: (
+    keep: Array<{ name: string; from: number }>,
+    baseVersion: number
+  ) => Promise<RemoveTestInputsResult>;
+  removing: boolean;
+}
+
+/**
+ * Where each field of a replacement test case starts:
+ * - 'prefilled': its type did not change, so the old value is filled in.
+ * - 'new': a new input or a changed type, so a new value is needed.
+ * - null: no old test case to compare with (normal field).
+ */
+export type TestFieldNote = 'prefilled' | 'new' | null;
+
+export interface UseReplacementPrefillReturn {
+  /** False while the live test cases needed for prefilling are still loading. */
+  ready: boolean;
+  /** True when the open session replaces the live test cases with new inputs or types. */
+  isReplacement: boolean;
+  /** Notes for each field of one test case (its inputs, then the output). */
+  getFieldNotes: (testNumber: number) => TestFieldNote[];
+  /** Old values for one test case, with new or changed fields left empty. Null when there are none. */
+  getPrefill: (testNumber: number) => Promise<string[] | null>;
+}
+
 export interface UseLiveTestCaseEditReturn {
   /** Name of the live test case being edited ("03"), or null when none is. */
   editingTest: string | null;

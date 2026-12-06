@@ -35,10 +35,10 @@ import { useParams } from 'next/navigation'
 import {
     getNextInputName,
     sanitizeTestCountInput,
+    testSetupSchemaShape,
 } from '@/utils/codingQuestion'
 import {
     CODING_DATA_TYPES,
-    INPUT_NAME_PATTERN,
     MAX_TEST_CASES,
     MAX_TEST_INPUTS,
     MIN_TEST_CASES,
@@ -71,46 +71,8 @@ const formSchema = z.object({
     topics: z.number().min(1, 'You need to select a Topic'),
 
     // ---- Test Cases tab: the setup every test case will follow ----
-    inputs: z
-        .array(
-            z.object({
-                name: z
-                    .string()
-                    .min(1, 'Enter a name.')
-                    .regex(
-                        INPUT_NAME_PATTERN,
-                        'Start with a letter or _, then use only letters, digits or _.'
-                    ),
-                type: z.enum(CODING_DATA_TYPES),
-            })
-        )
-        .min(MIN_TEST_INPUTS, `Add at least ${MIN_TEST_INPUTS} input.`)
-        .max(MAX_TEST_INPUTS, `You can add at most ${MAX_TEST_INPUTS} inputs.`)
-        .superRefine((inputs, ctx) => {
-            // Each name must be unique because the names become function parameters.
-            const seen = new Set<string>()
-            inputs.forEach((input, index) => {
-                if (seen.has(input.name)) {
-                    ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
-                        path: [index, 'name'],
-                        message: 'This name is already used.',
-                    })
-                }
-                seen.add(input.name)
-            })
-        }),
-    outputType: z.enum(CODING_DATA_TYPES),
-    // Kept as text while typing so the box can be empty; converted to a number on submit.
-    testCount: z
-        .string()
-        .min(1, `Enter a number from ${MIN_TEST_CASES} to ${MAX_TEST_CASES}.`)
-        .refine(
-            (value) =>
-                Number(value) >= MIN_TEST_CASES &&
-                Number(value) <= MAX_TEST_CASES,
-            `Enter a number from ${MIN_TEST_CASES} to ${MAX_TEST_CASES}.`
-        ),
+    // (inputs, outputType, testCount; shared with the edit dialog)
+    ...testSetupSchemaShape,
 })
 
 type FormValues = z.infer<typeof formSchema>

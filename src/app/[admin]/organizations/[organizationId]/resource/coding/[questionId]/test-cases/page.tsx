@@ -2,9 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
-import { AlertTriangle, CheckCircle2, Clock } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock, Info } from 'lucide-react'
 import MaxWidthWrapper from '@/components/MaxWidthWrapper'
 import { Button } from '@/components/ui/button'
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/use-toast'
@@ -14,6 +24,8 @@ import { useCommitTestUpload } from '@/app/[admin]/hooks/useCommitTestUpload'
 import { useTestUploadExpiry } from '@/app/[admin]/hooks/useTestUploadExpiry'
 import { useTestCaseEntry } from '@/app/[admin]/hooks/useTestCaseEntry'
 import { useTestCasesChannel } from '@/app/[admin]/hooks/useTestCasesChannel'
+import { useAbandonTestUpload } from '@/app/[admin]/hooks/useAbandonTestUpload'
+import { useReplacementPrefill } from '@/app/[admin]/hooks/useReplacementPrefill'
 import {
     TestUploadApiError,
     TestUploadCommitResult,
@@ -23,7 +35,9 @@ import TestCaseEntryForm from '../../../_components/TestCaseEntryForm'
 import TestCaseNavigator from '../../../_components/TestCaseNavigator'
 import {
     TEST_CASES_MESSAGE_TYPES,
+    TEST_FIELD_NOTE_LABELS,
     TEST_UPLOAD_ERROR_CODES,
+    TEST_UPLOAD_START_FROM,
 } from '@/utils/adminConstants'
 import { formatBytes } from '@/utils/common'
 import {
@@ -36,11 +50,17 @@ function Notice({
     tone,
     children,
 }: {
-    tone: 'error' | 'warning' | 'success'
+    tone: 'error' | 'warning' | 'success' | 'info'
     children: React.ReactNode
 }) {
     const Icon =
-        tone === 'success' ? CheckCircle2 : tone === 'warning' ? Clock : AlertTriangle
+        tone === 'success'
+            ? CheckCircle2
+            : tone === 'warning'
+              ? Clock
+              : tone === 'info'
+                ? Info
+                : AlertTriangle
     return (
         <div
             role={tone === 'error' ? 'alert' : 'status'}
@@ -53,7 +73,9 @@ function Notice({
                         ? 'mt-0.5 shrink-0 text-success'
                         : tone === 'warning'
                           ? 'mt-0.5 shrink-0 text-warning'
-                          : 'mt-0.5 shrink-0 text-destructive'
+                          : tone === 'info'
+                            ? 'mt-0.5 shrink-0 text-primary'
+                            : 'mt-0.5 shrink-0 text-destructive'
                 }
             />
             <div className="space-y-2 text-foreground">{children}</div>
@@ -78,14 +100,26 @@ export default function CodingTestCasesPage() {
     const { openTestUpload, loading: startingSession } = useOpenTestUpload()
     const { commitTestUpload, committing } = useCommitTestUpload(questionId)
 
+    const { abandonTestUpload, abandoning } = useAbandonTestUpload(questionId)
+
     // The last session seen on this page. If it ends, its setup is used to start a new one.
     const lastSessionRef = useRef<TestUploadSession | null>(null)
     if (session) lastSessionRef.current = session
+
+    // When the session replaces the live test cases with new inputs or types,
+    // values whose type did not change are prefilled from the live test cases.
+    const prefill = useReplacementPrefill(
+        questionId,
+        session ?? lastSessionRef.current
+    )
 
     const [publishResult, setPublishResult] =
         useState<TestUploadCommitResult | null>(null)
     const [publishError, setPublishError] = useState<string | null>(null)
     const [closeTabMessage, setCloseTabMessage] = useState<string | null>(null)
+    const [isDiscardConfirmOpen, setIsDiscardConfirmOpen] = useState(false)
+    // True once the admin discarded the session from this page.
+    const [isDiscarded, setIsDiscarded] = useState(false)
 
     // The server says the session no longer accepts files.
     const handleSessionEnded = useCallback(
@@ -103,10 +137,12 @@ export default function CodingTestCasesPage() {
 
     const entry = useTestCaseEntry({
         questionId,
-        session,
+        // Wait until the prefill is ready, so the first test case can be prefilled.
+        session: prefill.ready ? session : null,
         refetchSession: refetch,
         isExpired,
         onSessionEnded: handleSessionEnded,
+        getPrefill: prefill.isReplacement ? prefill.getPrefill : undefined,
     })
 
     // Another tab opened or replaced this question's session: reload it.
@@ -128,7 +164,11 @@ export default function CodingTestCasesPage() {
     const { hasUnsavedChanges, saving } = entry
     useEffect(() => {
         const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-            if (!publishResult && (hasUnsavedChanges || saving || committing)) {
+            if (
+                !publishResult &&
+                !isDiscarded &&
+                (hasUnsavedChanges || saving || committing)
+            ) {
                 // Ask the browser to confirm; the admin may still stay on the page.
                 event.preventDefault()
                 event.returnValue = ''
@@ -139,7 +179,7 @@ export default function CodingTestCasesPage() {
         window.addEventListener('beforeunload', handleBeforeUnload)
         return () =>
             window.removeEventListener('beforeunload', handleBeforeUnload)
-    }, [postMessage, session?.uploadId, hasUnsavedChanges, saving, committing, publishResult])
+    }, [postMessage, session?.uploadId, hasUnsavedChanges, saving, committing, publishResult, isDiscarded])
 
     /** Starts a new session with the same setup, keeping the values on this page. */
     const startNewSession = async () => {
@@ -151,6 +191,11 @@ export default function CodingTestCasesPage() {
             output: previous.signature.output,
             testCount: previous.testCount,
             baseVersion: previous.baseVersion,
+            // A replacement starts empty again. Otherwise the server's default
+            // applies: a copy of the live test cases, if there are any.
+            ...(prefill.isReplacement
+                ? { startFrom: TEST_UPLOAD_START_FROM.EMPTY }
+                : {}),
         })
         if (result.status === 'opened') {
             postMessage(
@@ -198,7 +243,7 @@ export default function CodingTestCasesPage() {
                 return
             case TEST_UPLOAD_ERROR_CODES.VERSION_CONFLICT:
                 setPublishError(
-                    `The live test cases changed after this session started. ${commitError.message} Discard this session from the coding question and start again.`
+                    `The live test cases changed after this session started. ${commitError.message} Discard this session, then start again from the coding question.`
                 )
                 return
             default:
@@ -208,6 +253,23 @@ export default function CodingTestCasesPage() {
                 )
                 refetch({ silent: true })
         }
+    }
+
+    /** Discards the session: its saved test cases are deleted, live ones stay as they are. */
+    const handleDiscard = async () => {
+        if (!session) return
+        const { uploadId } = session
+        const discardError = await abandonTestUpload(uploadId)
+        if (discardError) {
+            toast.error({
+                title: 'Could not discard the test session',
+                description: discardError.message,
+            })
+            return
+        }
+        setIsDiscarded(true)
+        // The coding question tab reloads, so editing live test cases is unblocked.
+        postMessage(TEST_CASES_MESSAGE_TYPES.SESSION_REPLACED, uploadId)
     }
 
     const closeTab = () => {
@@ -245,6 +307,28 @@ export default function CodingTestCasesPage() {
                     </li>
                 ))}
             </ul>
+            <div className="flex items-center gap-3">
+                <Button type="button" onClick={closeTab}>
+                    Close this tab
+                </Button>
+                {closeTabMessage && (
+                    <span className="text-sm text-muted-foreground">
+                        {closeTabMessage}
+                    </span>
+                )}
+            </div>
+        </div>
+    )
+
+    const renderDiscarded = () => (
+        <div className="space-y-4 rounded-lg border border-border bg-card p-4 text-left sm:p-6">
+            <Notice tone="success">
+                <p className="font-semibold">Test session discarded</p>
+                <p className="text-muted-foreground">
+                    The test cases saved in it were deleted. The live test cases
+                    were not changed.
+                </p>
+            </Notice>
             <div className="flex items-center gap-3">
                 <Button type="button" onClick={closeTab}>
                     Close this tab
@@ -332,6 +416,19 @@ export default function CodingTestCasesPage() {
                     </Notice>
                 ) : null}
 
+                {prefill.isReplacement && (
+                    <Notice tone="info">
+                        <p>
+                            These test cases replace the live ones, which use
+                            different inputs or types. The live test cases stay
+                            as they are until you publish. Fields marked “
+                            {TEST_FIELD_NOTE_LABELS.PREFILLED}” are filled in from
+                            the live test case; highlighted fields need a new
+                            value.
+                        </p>
+                    </Notice>
+                )}
+
                 <div className="space-y-2">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <h2 className="text-xl font-semibold text-foreground">
@@ -389,6 +486,11 @@ export default function CodingTestCasesPage() {
                             fieldErrors={entry.fieldErrors}
                             onChange={entry.updateValue}
                             disabled={entry.saving || isExpired || committing}
+                            fieldNotes={
+                                prefill.isReplacement
+                                    ? prefill.getFieldNotes(currentTest)
+                                    : undefined
+                            }
                         />
                         <div className="flex flex-wrap justify-between gap-2">
                             <Button
@@ -426,6 +528,16 @@ export default function CodingTestCasesPage() {
 
                 {/* Publishing is allowed only when every test case is saved and none was edited since. */}
                 <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
+                    {/* Discarding keeps the live test cases as they are. */}
+                    <Button
+                        type="button"
+                        variant="outline"
+                        className="mr-auto text-destructive hover:text-destructive"
+                        onClick={() => setIsDiscardConfirmOpen(true)}
+                        disabled={entry.saving || committing || abandoning}
+                    >
+                        {abandoning ? 'Discarding...' : 'Discard session'}
+                    </Button>
                     {!canPublish && !isExpired && (
                         <span className="text-sm text-muted-foreground">
                             {entry.hasChangedTests
@@ -441,13 +553,40 @@ export default function CodingTestCasesPage() {
                         {committing ? 'Publishing...' : 'Publish test cases'}
                     </Button>
                 </div>
+
+                <AlertDialog
+                    open={isDiscardConfirmOpen}
+                    onOpenChange={setIsDiscardConfirmOpen}
+                >
+                    <AlertDialogContent>
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>Discard this test session?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                                The test cases saved in this session will be
+                                deleted. The live test cases are not changed.
+                            </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                            <AlertDialogCancel>Keep it</AlertDialogCancel>
+                            <AlertDialogAction
+                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                onClick={handleDiscard}
+                            >
+                                Discard session
+                            </AlertDialogAction>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
             </div>
         )
     }
 
     const renderContent = () => {
         if (publishResult) return renderPublished(publishResult)
-        if (loading) return <Spinner className="text-primary" />
+        if (isDiscarded) return renderDiscarded()
+        if (loading || (session && !prefill.ready)) {
+            return <Spinner className="text-primary" />
+        }
         if (error) {
             return (
                 <Notice tone="error">
@@ -473,7 +612,7 @@ export default function CodingTestCasesPage() {
         <MaxWidthWrapper className="py-6">
             <div className="mb-6 space-y-1 text-left">
                 <h1 className="font-heading text-3xl font-bold text-foreground">
-                    Add test cases
+                    {prefill.isReplacement ? 'Replace test cases' : 'Add test cases'}
                 </h1>
                 <p className="text-sm text-muted-foreground">
                     {shownSession

@@ -72,6 +72,15 @@ export const TEST_UPLOAD_START_FROM = {
     EMPTY: 'empty',
 } as const
 
+/**
+ * Labels shown above a field when the test cases are replaced with new inputs
+ * or types (wording from frontend_how.md).
+ */
+export const TEST_FIELD_NOTE_LABELS = {
+    PREFILLED: 'Unchanged type – old values prefilled',
+    NEW: 'New or changed type – enter a new value',
+} as const
+
 /** How long the renumbered rows stay highlighted after a test case is deleted. */
 export const RENUMBER_HIGHLIGHT_MS = 1500
 

@@ -16,9 +16,14 @@ import {
  *
  * The list is loaded once when the hook mounts. Call `refetch` after a change
  * (an edit or a delete), because the server renumbers the test cases.
+ *
+ * @param enabled Pass false to skip loading until it is needed (the test-case
+ *   page only needs the live test cases for a session that started from them).
+ *   `loading` stays true until the first load has finished.
  */
 export const useActiveTestSet = (
-    questionId: number
+    questionId: number,
+    enabled = true
 ): UseActiveTestSetReturn => {
     const { organizationId } = useParams()
     const orgId = Number(organizationId)
@@ -63,9 +68,10 @@ export const useActiveTestSet = (
         [baseUrl]
     )
 
+    // While disabled nothing is loaded, and `loading` stays true until the first load.
     useEffect(() => {
-        refetch()
-    }, [refetch])
+        if (enabled) refetch()
+    }, [refetch, enabled])
 
     return { activeSet, loading, error, refetch, readActiveFile }
 }

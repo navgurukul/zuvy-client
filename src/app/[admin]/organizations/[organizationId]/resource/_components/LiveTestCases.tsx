@@ -9,6 +9,7 @@ import {
     Lock,
     Pencil,
     Trash2,
+    Unlock,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -49,6 +50,7 @@ import {
 } from '@/utils/codingQuestion'
 import { formatBytes } from '@/utils/common'
 import LiveTestCaseEditor from './LiveTestCaseEditor'
+import TestSetupEditor from './TestSetupEditor'
 import { LiveTestCasesProps } from './adminResourceComponentType'
 
 /** Rows to highlight after a change: an edited row, or every row that moved up after a delete. */
@@ -101,6 +103,8 @@ export default function LiveTestCases({
     const [deletingTest, setDeletingTest] = useState<string | null>(null)
     const [highlight, setHighlight] = useState<HighlightRange | null>(null)
     const [isDiscardConfirmOpen, setIsDiscardConfirmOpen] = useState(false)
+    // True while the inputs and types are being changed (TestSetupEditor).
+    const [isSetupOpen, setIsSetupOpen] = useState(false)
     // True when the browser blocked the test-case tab; a plain link is shown.
     const [isTabBlocked, setIsTabBlocked] = useState(false)
 
@@ -166,7 +170,25 @@ export default function LiveTestCases({
     // cases are refused while one is open, so the buttons are blocked too.
     const isBlockedBySession = Boolean(session)
     const isBusy = deleting || abandoning || edit.saving
-    const actionsDisabled = isBlockedBySession || isBusy || Boolean(edit.editingTest)
+    const actionsDisabled =
+        isBlockedBySession || isBusy || Boolean(edit.editingTest) || isSetupOpen
+
+    /** After the setup changed (inputs removed, or a session opened for it). */
+    const handleSetupApplied = useCallback(() => {
+        setIsSetupOpen(false)
+        reloadAll()
+    }, [reloadAll])
+
+    const setupEditor = (
+        <TestSetupEditor
+            questionId={questionId}
+            activeSet={activeSet}
+            onCancel={() => setIsSetupOpen(false)}
+            onApplied={handleSetupApplied}
+            onOutOfDate={reloadAll}
+            postMessage={postMessage}
+        />
+    )
 
     const confirmDelete = async () => {
         if (!activeSet || !testToDelete) return
@@ -315,11 +337,22 @@ export default function LiveTestCases({
             )}
 
             {!activeSet && !activeSetError && (
-                <p className="text-sm text-muted-foreground">
-                    This question has no live test cases yet.
-                    {session &&
-                        ' They are being added in the open test session above.'}
-                </p>
+                <>
+                    <p className="text-sm text-muted-foreground">
+                        This question has no live test cases yet.
+                        {session &&
+                            ' They are being added in the open test session above.'}
+                    </p>
+                    {/* With no session open, the admin sets up the inputs and starts one here. */}
+                    {!session &&
+                        (isSetupOpen ? (
+                            setupEditor
+                        ) : (
+                            <Button type="button" onClick={() => setIsSetupOpen(true)}>
+                                Set up test cases
+                            </Button>
+                        ))}
+                </>
             )}
 
             {activeSet && (
@@ -351,10 +384,25 @@ export default function LiveTestCases({
                             <Badge variant="outline" className="font-mono text-xs">
                                 {activeSet.signature.output}
                             </Badge>
+                            {!isSetupOpen && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="ml-auto"
+                                    disabled={actionsDisabled}
+                                    onClick={() => setIsSetupOpen(true)}
+                                >
+                                    <Unlock size={14} className="mr-1.5" />
+                                    Change inputs
+                                </Button>
+                            )}
                         </div>
                     </div>
 
-                    {edit.editingTest ? (
+                    {isSetupOpen ? (
+                        setupEditor
+                    ) : edit.editingTest ? (
                         <LiveTestCaseEditor
                             inputs={activeSet.signature.inputs}
                             outputType={activeSet.signature.output}
