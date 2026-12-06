@@ -61,6 +61,20 @@ export const TEST_UPLOAD_ERROR_CODES = {
     SIGNATURE_CHANGED: 'SIGNATURE_CHANGED',
 } as const
 
+/**
+ * What a new session starts with (`startFrom`):
+ * - ACTIVE: a copy of the live test cases, so only the changed files are
+ *   uploaded (used to edit one test case). The inputs and output must stay the same.
+ * - EMPTY: no test cases; every test case is uploaded again.
+ */
+export const TEST_UPLOAD_START_FROM = {
+    ACTIVE: 'active',
+    EMPTY: 'empty',
+} as const
+
+/** How long the renumbered rows stay highlighted after a test case is deleted. */
+export const RENUMBER_HIGHLIGHT_MS = 1500
+
 /** A test upload session stays open for 24 hours. Warn the admin in its last hour. */
 export const TEST_UPLOAD_EXPIRY_WARNING_MS = 60 * 60 * 1000
 

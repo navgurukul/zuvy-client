@@ -3,6 +3,7 @@ import {
     MAX_TEST_CASES,
     TEST_CASES_WINDOW_NAME_PREFIX,
     TEST_FILE_KINDS,
+    TEST_UPLOAD_ERROR_CODES,
 } from './adminConstants'
 import type {
     TestUploadApiError,
@@ -188,6 +189,44 @@ export const buildInputFileText = (
  * line per input (JSON values are compacted to one line), so this is safe.
  */
 export const splitInputFileText = (text: string) => text.split('\n')
+
+/**
+ * Which field a failed file upload belongs to, so its message can be shown
+ * under that field. For an `.in` file the server names the input in
+ * `details.parameter`; an `.out` error is always the expected output (the last
+ * field). Returns -1 when the server does not say.
+ */
+export const getUploadErrorFieldIndex = (
+    error: TestUploadApiError,
+    kind: (typeof TEST_FILE_KINDS)[keyof typeof TEST_FILE_KINDS],
+    inputs: ReadonlyArray<{ name: string }>
+) =>
+    kind === TEST_FILE_KINDS.OUTPUT
+        ? inputs.length
+        : inputs.findIndex((input) => input.name === error.details?.parameter)
+
+// ---- Changing live test cases (edit and delete) ----
+
+/**
+ * True when a change to the live test cases was refused because something
+ * changed meanwhile: a newer version was published, or a test session was
+ * opened. The screen must reload before the admin tries again.
+ */
+export const isLiveTestsOutOfDate = (error: TestUploadApiError) =>
+    error.errorCode === TEST_UPLOAD_ERROR_CODES.VERSION_CONFLICT ||
+    error.errorCode === TEST_UPLOAD_ERROR_CODES.UPLOAD_IN_PROGRESS
+
+/** A plain-English message for a refused edit or delete of a live test case. */
+export const getLiveTestChangeErrorMessage = (error: TestUploadApiError) => {
+    switch (error.errorCode) {
+        case TEST_UPLOAD_ERROR_CODES.VERSION_CONFLICT:
+            return 'The live test cases were changed somewhere else meanwhile, so nothing was changed. The list has been reloaded. Check it and try again.'
+        case TEST_UPLOAD_ERROR_CODES.UPLOAD_IN_PROGRESS:
+            return 'A test session is open for this question, so nothing was changed. Publish or discard that session first.'
+        default:
+            return error.message
+    }
+}
 
 /** True when both files of a test case are saved in the session. */
 export const isTestCaseSaved = (

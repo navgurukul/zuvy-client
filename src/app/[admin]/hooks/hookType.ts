@@ -1,7 +1,7 @@
 import { AssessmentSubmissions } from "../organizations/[organizationId]/courses/[courseId]/(courseTabs)/submissions/components/courseSubmissionComponentType";
 import { MentorAvailabilitySlot } from "@/hooks/useMentorAvailability";
 import { VideoData } from "../organizations/[organizationId]/courses/[courseId]/(courseTabs)/submissions/components/courseSubmissionComponentType";
-import type { TEST_CASES_MESSAGE_TYPES } from "@/utils/adminConstants";
+import type { TEST_CASES_MESSAGE_TYPES, TEST_UPLOAD_START_FROM } from "@/utils/adminConstants";
 
 // useAllCourses
 export interface coursePermissions {
@@ -340,6 +340,8 @@ export interface OpenTestUploadRequest extends CodingTestPlan {
   baseVersion: number | null;
   /** true discards the question's open session and starts a new one. Send only after the admin confirms. */
   replaceOpen?: boolean;
+  /** 'active' copies the live test cases into the session; 'empty' starts with none (see TEST_UPLOAD_START_FROM). */
+  startFrom?: (typeof TEST_UPLOAD_START_FROM)[keyof typeof TEST_UPLOAD_START_FROM];
 }
 
 /** What happened when we tried to open a session. */
@@ -456,6 +458,75 @@ export interface TestCasesChannelMessage {
   senderId?: string;
 }
 
+// Live (published) test cases: useActiveTestSet, useDeleteActiveTest,
+// useAbandonTestUpload, useLiveTestCaseEdit
+
+/** One live test case with short previews of its two files. */
+export interface ActiveTestCase {
+  /** "01", "02", ... Names always run in order with no gaps. */
+  name: string;
+  in: { bytes: number; preview: string };
+  out: { bytes: number; preview: string };
+}
+
+/** The live test set of a question, from `GET …/test-sets/active`. */
+export interface ActiveTestSet {
+  /** Goes up by one each time the live test cases change. Send it back with every change. */
+  version: number;
+  testSetId: number;
+  createdAt: string;
+  createdBy: number;
+  signature: { inputs: Array<{ name: string; type: string }>; output: string };
+  testCount: number;
+  totalBytes: number;
+  tests: ActiveTestCase[];
+}
+
+export interface UseActiveTestSetReturn {
+  /** The live test set, or null when the question has no uploaded test cases. */
+  activeSet: ActiveTestSet | null;
+  /** True only during the first load (not during a silent refetch). */
+  loading: boolean;
+  error: TestUploadApiError | null;
+  /** Reloads the live test set. Pass `{ silent: true }` to keep the current list on screen meanwhile. */
+  refetch: (options?: { silent?: boolean }) => Promise<ActiveTestSet | null>;
+  /** Reads the full text of one live file, e.g. "03.in". */
+  readActiveFile: (fileName: string) => Promise<ReadTestFileResult>;
+}
+
+export type DeleteActiveTestResult =
+  | { result: TestUploadCommitResult; error?: undefined }
+  | { result?: undefined; error: TestUploadApiError };
+
+export interface UseDeleteActiveTestReturn {
+  /** Deletes one live test case. Later test cases move up one number. */
+  deleteActiveTest: (testName: string, baseVersion: number) => Promise<DeleteActiveTestResult>;
+  deleting: boolean;
+}
+
+export interface UseAbandonTestUploadReturn {
+  /** Discards an open session. Live test cases are not changed. Resolves to null on success, or the API error. */
+  abandonTestUpload: (uploadId: string) => Promise<TestUploadApiError | null>;
+  abandoning: boolean;
+}
+
+export interface UseLiveTestCaseEditReturn {
+  /** Name of the live test case being edited ("03"), or null when none is. */
+  editingTest: string | null;
+  /** One value per input, then the expected output. */
+  values: string[];
+  fieldErrors: Record<number, string>;
+  /** Message shown above the fields when loading or saving fails. */
+  error: string | null;
+  loading: boolean;
+  saving: boolean;
+  startEdit: (testName: string) => void;
+  cancelEdit: () => void;
+  updateValue: (fieldIndex: number, value: string) => void;
+  /** Saves the change and makes it live straight away (a new version). */
+  saveEdit: () => void;
+}
+
 
 // useCreateMentorSlot
 export interface CreateMentorSlotPayload {
@@ -565,7 +636,11 @@ export interface EditCodingQuestionData {
   difficulty: 'Easy' | 'Medium' | 'Hard';
   tagId: number;
   constraints: string;
-  testCases: Array<{
+  /**
+   * Inline test cases of older questions. Leave it out to keep the question's
+   * test cases as they are (always for questions with uploaded test cases).
+   */
+  testCases?: Array<{
     inputs: Array<{
       parameterType: string;
       parameterValue: any;

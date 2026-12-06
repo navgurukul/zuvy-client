@@ -23,7 +23,7 @@ import {
     Select,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { Plus, X } from 'lucide-react'
+import { Loader2, Plus, X } from 'lucide-react'
 import { api } from '@/utils/axios.config'
 import { toast } from '@/components/ui/use-toast'
 import {
@@ -46,8 +46,12 @@ import {
 import { Input as PostcssInput } from 'postcss'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useEditCodingQuestion } from '@/app/[admin]/hooks/useEditCodingQuestion'
+import { useActiveTestSet } from '@/app/[admin]/hooks/useActiveTestSet'
+import { useOpenTestUploadSession } from '@/app/[admin]/hooks/useOpenTestUploadSession'
+import { EditCodingQuestionData } from '@/app/[admin]/hooks/hookType'
 import { useParams } from 'next/navigation'
 import { getAvailableInputTypes, removeInputFromTestCases, validateCodingInputValue } from '@/utils/codingQuestion'
+import LiveTestCases from './LiveTestCases'
 
 const noSpecialCharacters = /^[a-zA-Z0-9\s]*$/
 
@@ -296,6 +300,18 @@ export default function EditCodingQuestionForm() {
     let selectCodingQuestion = codingQuestions.filter((question: any) => {
         return question.id === editCodingQuestionId
     })
+
+    // Questions made with the new flow keep their test cases as uploaded files
+    // (the "live test set"), managed in <LiveTestCases />. Older questions keep
+    // them inside the question ("inline") and still use the editor below.
+    const activeTestSet = useActiveTestSet(editCodingQuestionId ?? 0)
+    const openTestSession = useOpenTestUploadSession(editCodingQuestionId ?? 0)
+    const hasInlineTestCases = (selectCodingQuestion[0]?.testCases?.length ?? 0) > 0
+    const isLoadingTestCases = activeTestSet.loading || openTestSession.loading
+    const usesUploadedTests =
+        !hasInlineTestCases ||
+        Boolean(activeTestSet.activeSet) ||
+        Boolean(openTestSession.session)
 
     const InputTypeSelect = ({
         testCaseIndex,
@@ -564,6 +580,13 @@ export default function EditCodingQuestionForm() {
             return
         }
 
+        // Uploaded test cases are changed on their own (edit and delete go live
+        // straight away), so this button only saves the question details.
+        if (usesUploadedTests) {
+            await handleEditSubmit(values)
+            return
+        }
+
         // Check if all test cases have valid inputs and outputs
         const hasEmptyValues = testCases.some(
             (testCase) => {
@@ -585,7 +608,32 @@ export default function EditCodingQuestionForm() {
     }
 
     // Update the handleEditSubmit function to remove redundant validations
+    /** Sends the update, then closes the dialog and reloads the list. */
+    const saveQuestion = async (data: EditCodingQuestionData) => {
+        const success = await editQuestion(orgId, editCodingQuestionId, data)
+        if (success) {
+            setIsCodingEditDialogOpen(false)
+            getAllCodingQuestions(setCodingQuestions, orgId)
+        }
+        // Error case automatically handled by hook
+    }
+
     const handleEditSubmit = async (values: z.infer<typeof formSchema>) => {
+        // Uploaded test cases: send the details only. Leaving out `testCases`
+        // tells the server to keep the question's test cases as they are.
+        if (usesUploadedTests) {
+            await saveQuestion({
+                title: values.title,
+                description: values.problemStatement,
+                difficulty: values.difficulty,
+                tagId: values.topics,
+                constraints: values.constraints,
+                updatedAt: new Date().toISOString(),
+                content: {},
+            })
+            return
+        }
+
         let hasErrors = showSyntaxErrors(testCases)
 
         // If there are validation errors, return early and don't submit
@@ -776,16 +824,7 @@ export default function EditCodingQuestionForm() {
         }
 
         // Use hook instead of direct API call
-        const success = await editQuestion(orgId, editCodingQuestionId, formattedData)
-
-        if (success) {
-            // Close dialog
-            setIsCodingEditDialogOpen(false)
-
-            // Refresh data
-            getAllCodingQuestions(setCodingQuestions, orgId)
-        }
-        // Error case automatically handled by hook
+        await saveQuestion(formattedData)
     }
 
     return (
@@ -998,6 +1037,18 @@ export default function EditCodingQuestionForm() {
                             value="testcases"
                             className="space-y-4 mt-6"
                         >
+                            {isLoadingTestCases ? (
+                                <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
+                                    <Loader2 size={16} className="animate-spin" />
+                                    Loading test cases...
+                                </p>
+                            ) : usesUploadedTests && editCodingQuestionId ? (
+                                <LiveTestCases
+                                    questionId={editCodingQuestionId}
+                                    activeTestSet={activeTestSet}
+                                    openTestSession={openTestSession}
+                                />
+                            ) : (
                             <div className="text-left">
                                 <FormLabel className="text-lg font-semibold mb-4 block">
                                     Test Cases
@@ -1318,8 +1369,16 @@ export default function EditCodingQuestionForm() {
                                     Add Test Case
                                 </Button>
                             </div>
+                            )}
 
                             {/* Navigation & Submit Buttons */}
+                            {usesUploadedTests && !isLoadingTestCases && (
+                                <p className="text-left text-sm text-muted-foreground">
+                                    Update Question saves the question details.
+                                    Test case changes above go live as soon as
+                                    you make them.
+                                </p>
+                            )}
                             <div className="flex justify-end pt-6 border-t">
                                 <div className="flex gap-2">
                                     <Button
@@ -1334,7 +1393,8 @@ export default function EditCodingQuestionForm() {
                                     <Button
                                         type="button" // Change from "submit" to "button"
                                         onClick={handleButtonClick} // Add onClick handler
-                                        disabled={loading}
+                                        // Wait for the test cases to load: they decide what is sent.
+                                        disabled={loading || isLoadingTestCases}
                                         className="bg-primary hover:bg-primary-dark"
                                     >
                                         {loading ? 'Updating...' : 'Update Question'}

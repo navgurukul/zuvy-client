@@ -10,6 +10,7 @@ import {
     getFirstUnsavedTestNumber,
     getTestCaseName,
     getTestFileName,
+    getUploadErrorFieldIndex,
     isTestCaseSaved,
     isTestValueEmpty,
     splitInputFileText,
@@ -298,13 +299,9 @@ export const useTestCaseEntry = ({
     /** Turns a failed upload into a message under the right field, when the server says which one. */
     const showUploadError = useCallback(
         (error: TestUploadApiError, kind: 'in' | 'out', testNumber: number) => {
-            // For an `.in` file the server names the input (details.parameter); an `.out` error is always the output.
-            const fieldIndex =
-                kind === TEST_FILE_KINDS.OUTPUT
-                    ? fieldTypes.length - 1
-                    : (session?.signature.inputs.findIndex(
-                          (input) => input.name === error.details?.parameter
-                      ) ?? -1)
+            const fieldIndex = session
+                ? getUploadErrorFieldIndex(error, kind, session.signature.inputs)
+                : -1
             if (fieldIndex >= 0) {
                 setFieldErrors({ [fieldIndex]: error.message })
             }
@@ -312,7 +309,7 @@ export const useTestCaseEntry = ({
                 `Could not save test case ${getTestCaseName(testNumber)}: ${error.message} Your values are still here. Fix them and try again.`
             )
         },
-        [fieldTypes.length, session]
+        [session]
     )
 
     const saveCurrentTest = useCallback(async () => {

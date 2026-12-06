@@ -1,4 +1,10 @@
-import type { CodingTestPlan, TestCaseStatus } from '@/app/[admin]/hooks/hookType';
+import type {
+  CodingTestPlan,
+  TestCaseStatus,
+  UseActiveTestSetReturn,
+  UseLiveTestCaseEditReturn,
+  UseOpenTestUploadSessionReturn,
+} from '@/app/[admin]/hooks/hookType';
 
 export type Difficulty = 'Easy' | 'Medium' | 'Hard';
 export type QuestionType = 'MCQ';
@@ -278,6 +284,24 @@ export interface TestUploadLauncherProps {
   /** Input names/types, output type and number of test cases chosen in the form. */
   testPlan: CodingTestPlan;
   onClose: () => void;
+}
+
+// LiveTestCases (Test Cases tab of the edit dialog)
+export interface LiveTestCasesProps {
+  questionId: number;
+  /** The question's live test cases (loaded by the edit form). */
+  activeTestSet: UseActiveTestSetReturn;
+  /** The question's open test session, if any (loaded by the edit form). */
+  openTestSession: UseOpenTestUploadSessionReturn;
+}
+
+// LiveTestCaseEditor
+export interface LiveTestCaseEditorProps {
+  /** Input names and types of the live test cases, in order. */
+  inputs: Array<{ name: string; type: string }>;
+  outputType: string;
+  /** State and actions of the test case being edited. */
+  edit: UseLiveTestCaseEditReturn;
 }
 
 
