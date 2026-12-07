@@ -38,11 +38,13 @@ import { toast } from '@/components/ui/use-toast'
 import { useOpenTestUpload } from '@/app/[admin]/hooks/useOpenTestUpload'
 import { useRemoveTestInputs } from '@/app/[admin]/hooks/useRemoveTestInputs'
 import {
+    InlineTestCase,
     TestSetupChange,
     TestSetupInput,
 } from '@/app/[admin]/hooks/hookType'
 import {
     CODING_DATA_TYPES,
+    EXAMPLES_IN_USE_MESSAGE,
     MAX_TEST_CASES,
     MAX_TEST_INPUTS,
     MIN_TEST_CASES,
@@ -61,6 +63,7 @@ import {
     sanitizeTestCountInput,
     showTestCasesTab,
     testSetupSchemaShape,
+    withoutExampleIds,
 } from '@/utils/codingQuestion'
 import { TestSetupEditorProps } from './adminResourceComponentType'
 
@@ -90,10 +93,22 @@ type PendingChange = {
  * The live test cases stay as they are until that session is published.
  * Existing inputs cannot be renamed, because their name links them to their
  * old values.
+ *
+ * Examples students see use the current inputs, and the server refuses a
+ * change of inputs or types while they exist. So every change except "more
+ * test cases" deletes them first (the confirmation says so). If the change
+ * then fails, they are put back. Once a session is open they stay deleted:
+ * the admin adds new ones after publishing.
+ *
+ * Examples are not versioned yet, and deleting one also deletes students'
+ * results for it. So while the question is in use and has examples, only
+ * "more test cases" is allowed here.
  */
 export default function TestSetupEditor({
     questionId,
     activeSet,
+    examples,
+    isInUse,
     onCancel,
     onApplied,
     onOutOfDate,
@@ -108,7 +123,11 @@ export default function TestSetupEditor({
     )
     const { openTestUpload, loading: opening } = useOpenTestUpload()
     const { removeTestInputs, removing } = useRemoveTestInputs(questionId)
-    const isBusy = opening || removing
+    const isBusy = opening || removing || examples.saving
+    const exampleCount = examples.examples.length
+    // A change of inputs or types would delete the examples (and students'
+    // results for them), which is not allowed while the question is in use.
+    const examplesBlockChanges = isInUse && exampleCount > 0
 
     const [pending, setPending] = useState<PendingChange | null>(null)
 
@@ -164,16 +183,56 @@ export default function TestSetupEditor({
             })
             return
         }
+        if (examplesBlockChanges && change.kind !== 'add-tests') {
+            toast.error({
+                title: 'This change is not allowed',
+                description: EXAMPLES_IN_USE_MESSAGE,
+            })
+            return
+        }
         setPending({ change, setup })
+    }
+
+    /**
+     * Deletes the examples before a change of inputs or types. Resolves to the
+     * deleted examples (so they can be put back), or null when they could not
+     * be deleted; then nothing was changed and the admin has been told.
+     */
+    const clearExamples = async (): Promise<InlineTestCase[] | null> => {
+        const previous = examples.examples
+        if (previous.length === 0) return previous
+        const error = await examples.saveExamples([])
+        if (error) {
+            toast.error({
+                title: 'Nothing was changed',
+                description: `The examples students see must be deleted before the inputs or types change, and they could not be: ${error}`,
+            })
+            return null
+        }
+        return previous
+    }
+
+    /** Puts the examples back after the change failed. Returns a sentence to add to the error message. */
+    const restoreExamples = async (previous: InlineTestCase[]) => {
+        if (previous.length === 0) return ''
+        // Their rows were deleted, so they are added again as new examples
+        // (the server would skip an old id instead of adding it).
+        const error = await examples.saveExamples(withoutExampleIds(previous))
+        return error
+            ? ' The examples students see were deleted and could not be put back. Add them again.'
+            : ' The examples students see were put back.'
     }
 
     const applyRemoval = async (keep: Array<{ name: string; from: number }>) => {
         if (!activeSet) return
+        const previousExamples = await clearExamples()
+        if (previousExamples === null) return
         const { result, error } = await removeTestInputs(keep, activeSet.version)
         if (error) {
+            const examplesNote = await restoreExamples(previousExamples)
             toast.error({
                 title: 'The inputs were not removed',
-                description: getLiveTestChangeErrorMessage(error),
+                description: `${getLiveTestChangeErrorMessage(error)}${examplesNote}`,
             })
             if (isLiveTestsOutOfDate(error)) onOutOfDate()
             return
@@ -185,10 +244,15 @@ export default function TestSetupEditor({
         onApplied()
     }
 
+    /**
+     * Opens the session for the change. `previousExamples` are the examples
+     * deleted just before it; they are put back if the session does not open.
+     */
     const openSession = async (
         tab: Window | null,
         setup: PendingChange['setup'],
-        copyLiveTests: boolean
+        copyLiveTests: boolean,
+        previousExamples: InlineTestCase[]
     ) => {
         const result = await openTestUpload(questionId, {
             inputs: setup.inputs.map(({ name, type }) => ({ name, type })),
@@ -216,19 +280,36 @@ export default function TestSetupEditor({
         }
 
         releaseTestCasesTab(tab)
+        const examplesNote = await restoreExamples(previousExamples)
         if (result.status === 'in-progress') {
             toast.error({
                 title: 'A test session is already open',
-                description: 'Publish or discard it first, then try again.',
+                description: `Publish or discard it first, then try again.${examplesNote}`,
             })
             onOutOfDate()
             return
         }
         toast.error({
             title: 'Could not open a test session',
-            description: getLiveTestChangeErrorMessage(result.error),
+            description: `${getLiveTestChangeErrorMessage(result.error)}${examplesNote}`,
         })
         if (isLiveTestsOutOfDate(result.error)) onOutOfDate()
+    }
+
+    /** Deletes the examples if the change needs it, then opens the session. */
+    const startSession = async (
+        tab: Window | null,
+        setup: PendingChange['setup'],
+        copyLiveTests: boolean
+    ) => {
+        // More test cases with the same inputs keep the examples. Any other
+        // change gives the test cases new inputs or types, so they go first.
+        const previousExamples = copyLiveTests ? [] : await clearExamples()
+        if (previousExamples === null) {
+            releaseTestCasesTab(tab)
+            return
+        }
+        await openSession(tab, setup, copyLiveTests, previousExamples)
     }
 
     const confirmChange = () => {
@@ -241,7 +322,22 @@ export default function TestSetupEditor({
         }
         // Reserve the tab now, while this still counts as a click (see reserveTestCasesTab).
         const tab = reserveTestCasesTab(questionId)
-        openSession(tab, setup, change.kind === 'add-tests')
+        startSession(tab, setup, change.kind === 'add-tests')
+    }
+
+    /**
+     * Added to the confirmation when the change deletes the examples students
+     * see (every change except more test cases with the same inputs).
+     */
+    const getExamplesNote = (change: PendingChange['change']) => {
+        if (exampleCount === 0 || change.kind === 'add-tests') return ''
+        const examplesText =
+            exampleCount === 1
+                ? 'The example students see uses the current inputs, so it is deleted first.'
+                : `The ${exampleCount} examples students see use the current inputs, so they are deleted first.`
+        return change.kind === 'remove-inputs'
+            ? ` ${examplesText} Add new examples once the inputs are removed.`
+            : ` ${examplesText} Add new examples once the new test cases are published. If you discard the session instead, add the examples again.`
     }
 
     /** Title, text and button of the confirmation, for each kind of change. */
@@ -280,6 +376,9 @@ export default function TestSetupEditor({
         }
     }
     const pendingText = pending ? describePending(pending) : null
+    const pendingDescription = pending && pendingText
+        ? `${pendingText.description}${getExamplesNote(pending.change)}`
+        : ''
 
     return (
         <Form {...form}>
@@ -302,6 +401,12 @@ export default function TestSetupEditor({
                             ? 'Remove inputs, add inputs, change data types or add more test cases. The current test cases stay live until the change is applied or published.'
                             : 'Choose the name and data type of each input and of the output, and how many test cases there will be.'}
                     </p>
+                    {examplesBlockChanges && (
+                        <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
+                            <Lock size={14} className="mt-0.5 shrink-0" />
+                            {EXAMPLES_IN_USE_MESSAGE}
+                        </p>
+                    )}
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -510,7 +615,7 @@ export default function TestSetupEditor({
                     <AlertDialogHeader>
                         <AlertDialogTitle>{pendingText?.title}</AlertDialogTitle>
                         <AlertDialogDescription>
-                            {pendingText?.description}
+                            {pendingDescription}
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>

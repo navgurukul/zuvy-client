@@ -48,6 +48,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useEditCodingQuestion } from '@/app/[admin]/hooks/useEditCodingQuestion'
 import { useActiveTestSet } from '@/app/[admin]/hooks/useActiveTestSet'
 import { useOpenTestUploadSession } from '@/app/[admin]/hooks/useOpenTestUploadSession'
+import { useCodingExamples } from '@/app/[admin]/hooks/useCodingExamples'
 import { CodingQuestionDetails, EditCodingQuestionData } from '@/app/[admin]/hooks/hookType'
 import { useParams } from 'next/navigation'
 import {
@@ -56,6 +57,7 @@ import {
     removeInputFromTestCases,
     toCodingQuestionDetails,
     validateCodingInputValue,
+    isCodingQuestionInUse,
 } from '@/utils/codingQuestion'
 import { CODING_DETAIL_FIELDS } from '@/utils/adminConstants'
 import LiveTestCases from './LiveTestCases'
@@ -317,10 +319,24 @@ export default function EditCodingQuestionForm() {
     const openTestSession = useOpenTestUploadSession(editCodingQuestionId ?? 0)
     const hasInlineTestCases = (selectCodingQuestion[0]?.testCases?.length ?? 0) > 0
     const isLoadingTestCases = activeTestSet.loading || openTestSession.loading
+    // A question with uploaded test cases may also have inline ones: the
+    // examples students see. It still uses the live test cases screen.
+    // `activeTestSetId` (when the list sends it) keeps it there even if the
+    // live test cases fail to load, so the old editor is never shown for it.
     const usesUploadedTests =
         !hasInlineTestCases ||
+        Boolean(selectCodingQuestion[0]?.activeTestSetId) ||
         Boolean(activeTestSet.activeSet) ||
         Boolean(openTestSession.session)
+
+    // The examples students see. Saving them also sends the details as last
+    // saved (the update request needs them), never unsaved edits.
+    const codingExamples = useCodingExamples({
+        questionId: editCodingQuestionId ?? 0,
+        initialExamples: selectCodingQuestion[0]?.testCases,
+        getDetails: () => savedDetailsRef.current,
+        onSaved: () => getAllCodingQuestions(setCodingQuestions, orgId),
+    })
 
     const InputTypeSelect = ({
         testCaseIndex,
@@ -1100,6 +1116,13 @@ export default function EditCodingQuestionForm() {
                                     questionId={editCodingQuestionId}
                                     activeTestSet={activeTestSet}
                                     openTestSession={openTestSession}
+                                    examples={codingExamples}
+                                    // Used in a chapter or assessment: saved
+                                    // examples are locked (not versioned yet).
+                                    isInUse={
+                                        isQuestionUsed ||
+                                        isCodingQuestionInUse(selectCodingQuestion[0])
+                                    }
                                 />
                             ) : (
                             <div className="text-left">
@@ -1430,7 +1453,7 @@ export default function EditCodingQuestionForm() {
                                 // are saved on the Details tab, so only Close is needed here.
                                 <div className="space-y-3 border-t border-border pt-4 text-left">
                                     <p className="text-sm text-muted-foreground">
-                                        Test case changes above go live as soon as you make them. Question details are saved on the Details tab.
+                                        Changes to test cases and examples above go live as soon as you make them. Question details are saved on the Details tab.
                                     </p>
                                     <div className="flex justify-end">
                                         <Button

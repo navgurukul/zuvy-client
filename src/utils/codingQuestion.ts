@@ -2,6 +2,7 @@ import * as z from 'zod'
 import {
     CODING_DATA_TYPES,
     DEFAULT_INPUT_NAME_PREFIX,
+    EXAMPLE_VALUE_MAX_CHARS,
     INPUT_NAME_PATTERN,
     INTEGER_TYPE_RANGES,
     JSON_DATA_TYPES,
@@ -21,9 +22,11 @@ import type {
     ActiveTestSet,
     CodingQuestionDetails,
     CodingTestPlan,
+    InlineTestCase,
     TestCaseSizes,
     TestSetupChange,
     TestSetupInput,
+    TestSignature,
     TestUploadApiError,
     TestUploadFileMeta,
     TestUploadSession,
@@ -719,6 +722,146 @@ export const getFirstUnsavedTestNumber = (
     }
     return null
 }
+
+// ---- Examples students see (the question's inline test cases) ----
+// Examples are short test cases shown in full to students. They are saved with
+// the update-question request and judged on Run and Submit, like the hidden
+// test cases. The server builds the program input from them with toString()
+// for one-line types and JSON.stringify for JSON types, so these helpers save
+// the same text a hidden test case would have.
+
+/** The saved value of one example field: the text for one-line types, the parsed value for JSON types. */
+export const toExampleValue = (type: string, value: string): unknown =>
+    isJsonDataType(type) ? JSON.parse(value) : toTestFileValue(type, value)
+
+/** The text of a saved example value, as shown in its box. */
+export const fromExampleValue = (type: string, value: unknown): string =>
+    isJsonDataType(type) ? JSON.stringify(value) : String(value ?? '')
+
+/**
+ * Builds one example from its field values (one per input, then the output).
+ * Pass the saved example's `id` when editing, so the server updates that row
+ * instead of deleting it (with students' results for it) and adding a new one.
+ */
+export const buildExample = (
+    signature: TestSignature,
+    values: ReadonlyArray<string>,
+    id?: number
+): InlineTestCase => ({
+    ...(id !== undefined ? { id } : {}),
+    inputs: signature.inputs.map((input, index) => ({
+        parameterName: input.name,
+        parameterType: input.type,
+        parameterValue: toExampleValue(input.type, values[index] ?? ''),
+    })),
+    expectedOutput: {
+        parameterType: signature.output,
+        parameterValue: toExampleValue(
+            signature.output,
+            values[signature.inputs.length] ?? ''
+        ),
+    },
+})
+
+/** The field values of a saved example (one per input, then the output). */
+export const getExampleValues = (example: InlineTestCase): string[] => [
+    ...example.inputs.map((input) =>
+        fromExampleValue(input.parameterType, input.parameterValue)
+    ),
+    fromExampleValue(
+        example.expectedOutput.parameterType,
+        example.expectedOutput.parameterValue
+    ),
+]
+
+/**
+ * Keeps only what an example needs from the question's saved inline test
+ * cases: its id and values (the server adds other fields). Anything that is
+ * not a test case is dropped. Sorted by id, the order students see them in.
+ */
+export const toInlineTestCases = (raw: unknown): InlineTestCase[] => {
+    if (!Array.isArray(raw)) return []
+    return raw
+        .filter(
+            (testCase) =>
+                Array.isArray(testCase?.inputs) &&
+                typeof testCase?.expectedOutput?.parameterType === 'string'
+        )
+        .sort(
+            (a, b) =>
+                (Number.isInteger(a?.id) ? a.id : Infinity) -
+                (Number.isInteger(b?.id) ? b.id : Infinity)
+        )
+        .map((testCase) => ({
+            ...(Number.isInteger(testCase?.id) ? { id: testCase.id } : {}),
+            inputs: testCase.inputs.map((input: any) => ({
+                parameterName: String(input?.parameterName ?? ''),
+                parameterType: String(input?.parameterType ?? ''),
+                parameterValue: input?.parameterValue,
+            })),
+            expectedOutput: {
+                parameterType: testCase.expectedOutput.parameterType,
+                parameterValue: testCase.expectedOutput.parameterValue,
+            },
+        }))
+}
+
+/**
+ * The same examples without their ids, to save them again as new rows (for
+ * example, to put back examples that were deleted). Old ids would make the
+ * server look for rows that no longer exist, and add nothing.
+ */
+export const withoutExampleIds = (examples: ReadonlyArray<InlineTestCase>) =>
+    examples.map(({ id: _id, ...example }) => example)
+
+/** True when a coding question is used in a chapter or assessment (`usage` from the question list). */
+export const isCodingQuestionInUse = (question: { usage?: unknown } | undefined) =>
+    Number(question?.usage) > 0
+
+/**
+ * True when an example has the same input names and types (in order) and the
+ * same output type as the hidden test cases. The server refuses examples that
+ * do not match.
+ */
+export const exampleMatchesSignature = (
+    example: InlineTestCase,
+    signature: TestSignature
+) =>
+    example.inputs.length === signature.inputs.length &&
+    example.inputs.every(
+        (input, index) =>
+            input.parameterName === signature.inputs[index].name &&
+            input.parameterType === signature.inputs[index].type
+    ) &&
+    example.expectedOutput.parameterType === signature.output
+
+const EXAMPLE_TOO_LONG_MESSAGE = `Students read the examples, so keep each value under ${EXAMPLE_VALUE_MAX_CHARS} characters. Put bigger cases in the hidden test cases.`
+
+/**
+ * Checks every value of an example: the same type rules as a hidden test case,
+ * and short enough for students to read. Returns the messages by field index.
+ */
+export const getExampleValueErrors = (
+    fieldTypes: ReadonlyArray<string>,
+    values: ReadonlyArray<string>
+) => {
+    const errors = getTestCaseValueErrors(fieldTypes, values)
+    values.forEach((value, index) => {
+        if (!errors[index] && value.length > EXAMPLE_VALUE_MAX_CHARS) {
+            errors[index] = EXAMPLE_TOO_LONG_MESSAGE
+        }
+    })
+    return errors
+}
+
+/** The message for one example value while it is being entered, or null (see getLiveValueError). */
+export const getExampleLiveValueError = (
+    fieldTypes: ReadonlyArray<string>,
+    fieldIndex: number,
+    value: string
+) =>
+    getLiveValueError(fieldTypes, fieldIndex, value) ??
+    (value.length > EXAMPLE_VALUE_MAX_CHARS ? EXAMPLE_TOO_LONG_MESSAGE : null)
 
 // ---- Opening the test-case tab without being blocked ----
 // Browsers block tabs opened after an `await`, because they no longer count as

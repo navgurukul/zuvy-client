@@ -22,6 +22,7 @@ export default function TestCaseEntryForm({
     onCheck,
     disabled,
     fieldNotes,
+    idPrefix = 'test-case-field',
 }: TestCaseEntryFormProps) {
     const fields = [
         ...inputs.map((input, index) => ({
@@ -34,7 +35,7 @@ export default function TestCaseEntryForm({
     return (
         <div className="space-y-4">
             {fields.map((field, index) => {
-                const fieldId = `test-case-field-${index}`
+                const fieldId = `${idPrefix}-${index}`
                 const errorId = `${fieldId}-error`
                 const error = fieldErrors[index]
                 const note = fieldNotes?.[index] ?? null

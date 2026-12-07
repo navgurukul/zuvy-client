@@ -495,6 +495,12 @@ export interface ActiveTestCase {
   out: { bytes: number; preview: string };
 }
 
+/** The input names and types (in order) and the output type every test case of a question follows. */
+export interface TestSignature {
+  inputs: Array<{ name: string; type: string }>;
+  output: string;
+}
+
 /** The live test set of a question, from `GET …/test-sets/active`. */
 export interface ActiveTestSet {
   /** Goes up by one each time the live test cases change. Send it back with every change. */
@@ -502,7 +508,7 @@ export interface ActiveTestSet {
   testSetId: number;
   createdAt: string;
   createdBy: number;
-  signature: { inputs: Array<{ name: string; type: string }>; output: string };
+  signature: TestSignature;
   testCount: number;
   totalBytes: number;
   tests: ActiveTestCase[];
@@ -606,6 +612,39 @@ export interface UseLiveTestCaseEditReturn {
   checkValue: (fieldIndex: number, value: string) => void;
   /** Saves the change and makes it live straight away (a new version). */
   saveEdit: () => void;
+}
+
+// Examples students see: useCodingExamples
+
+/**
+ * One example, in the shape the update-question request uses for a question's
+ * inline test cases. One-line values are text; JSON values are parsed.
+ */
+export interface InlineTestCase {
+  /**
+   * The saved row's id. Sent back on every save so the server keeps that row:
+   * a row left out is deleted, and students' results for it are deleted with
+   * it. A new example has no id until the server returns one.
+   */
+  id?: number;
+  inputs: Array<{
+    parameterName: string;
+    parameterType: string;
+    parameterValue: unknown;
+  }>;
+  expectedOutput: { parameterType: string; parameterValue: unknown };
+}
+
+export interface UseCodingExamplesReturn {
+  /** The examples as last saved. */
+  examples: InlineTestCase[];
+  saving: boolean;
+  /**
+   * Saves the question's examples as `next`: examples with an id are kept (and
+   * updated), examples without one are added, and saved examples left out are
+   * deleted. Resolves to null when saved, or the error message. Shows no toasts.
+   */
+  saveExamples: (next: InlineTestCase[]) => Promise<string | null>;
 }
 
 

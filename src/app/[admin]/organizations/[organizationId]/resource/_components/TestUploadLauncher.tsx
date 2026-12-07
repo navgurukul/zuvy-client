@@ -45,6 +45,7 @@ export default function TestUploadLauncher({
     questionId,
     getTestPlan,
     onSessionStarted,
+    onPublished,
     onClose,
 }: TestUploadLauncherProps) {
     // `admin` is the role segment of the URL ([admin] folder), e.g. "admin" or "instructor".
@@ -74,6 +75,8 @@ export default function TestUploadLauncher({
         if (message.type === TEST_CASES_MESSAGE_TYPES.TESTS_COMMITTED) {
             setIsPublished(true)
             setExistingSession(null)
+            // The form shows the examples section once the test cases are live.
+            onPublished?.()
         } else if (message.type === TEST_CASES_MESSAGE_TYPES.TAB_CLOSED) {
             setIsTabClosed(true)
         }
@@ -157,7 +160,7 @@ export default function TestUploadLauncher({
                     </p>
                     <p className="text-sm text-muted-foreground">
                         {isPublished
-                            ? 'Its test cases are published and live. You can close this dialog.'
+                            ? 'Its test cases are published and live. You can add examples for students below, or close this dialog.'
                             : session && isTabClosed
                               ? `The test-case tab was closed. Saved test cases are kept until ${formatTestUploadExpiry(session.expiresAt)}. Open the tab again to continue.`
                               : session

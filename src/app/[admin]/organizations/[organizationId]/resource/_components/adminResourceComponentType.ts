@@ -5,7 +5,9 @@ import type {
   TestCaseSizes,
   TestCaseStatus,
   TestFieldNote,
+  TestSignature,
   UseActiveTestSetReturn,
+  UseCodingExamplesReturn,
   UseLiveTestCaseEditReturn,
   UseOpenTestUploadSessionReturn,
 } from '@/app/[admin]/hooks/hookType';
@@ -287,6 +289,8 @@ export interface TestCaseEntryFormProps {
    * value; highlighted).
    */
   fieldNotes?: TestFieldNote[];
+  /** Start of each field's id, so two forms on one screen never share ids. */
+  idPrefix?: string;
 }
 
 // TestValueInput
@@ -323,6 +327,8 @@ export interface TestUploadLauncherProps {
   getTestPlan: () => CodingTestPlan | null;
   /** Called once a session is open (new or resumed), so the form can lock the setup. */
   onSessionStarted: () => void;
+  /** Called when the test-case tab says the test cases were published. */
+  onPublished?: () => void;
   onClose: () => void;
 }
 
@@ -333,6 +339,25 @@ export interface LiveTestCasesProps {
   activeTestSet: UseActiveTestSetReturn;
   /** The question's open test session, if any (loaded by the edit form). */
   openTestSession: UseOpenTestUploadSessionReturn;
+  /** The examples students see (loaded by the edit form). */
+  examples: UseCodingExamplesReturn;
+  /** True when the question is used in a chapter or assessment (see CodingExamplesProps). */
+  isInUse: boolean;
+}
+
+// CodingExamples (examples students see, in the create and edit dialogs)
+export interface CodingExamplesProps {
+  /** Inputs and output type of the published test cases; every example follows them. */
+  signature: TestSignature;
+  examples: UseCodingExamplesReturn;
+  /** Why the examples cannot be changed right now, or null when they can. */
+  lockedReason?: string | null;
+  /**
+   * True when the question is used in a chapter or assessment. Examples are
+   * not versioned yet, so saved ones cannot be edited or deleted then (that
+   * would change or delete students' past results). New ones can be added.
+   */
+  isInUse?: boolean;
 }
 
 // TestSetupEditor (change inputs and types from the edit dialog)
@@ -340,6 +365,18 @@ export interface TestSetupEditorProps {
   questionId: number;
   /** The live test cases, or null when the question has none yet. */
   activeSet: ActiveTestSet | null;
+  /**
+   * The examples students see. They use the current inputs, so a change of
+   * inputs or types deletes them first (the server refuses the change while
+   * they exist).
+   */
+  examples: UseCodingExamplesReturn;
+  /**
+   * True when the question is used in a chapter or assessment. Then a change
+   * that would delete its examples is refused (students' results for them
+   * would be deleted too); more test cases with the same inputs still work.
+   */
+  isInUse: boolean;
   onCancel: () => void;
   /** Called after inputs were removed, or a test session was opened for the change. */
   onApplied: () => void;

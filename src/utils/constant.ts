@@ -34,3 +34,17 @@ export const DELETE_OPEN_ENDED_QUESTION_CONFIRMATION =
 
 export const DELETE_AI_QUESTION_CONFIRMATION =
     'Please confirm the deletion of the question'
+
+/**
+ * Shown on a coding result (student and admin views) instead of the input and
+ * expected output of a test case that students may not see.
+ */
+export const RESULT_TEST_HIDDEN_MESSAGE =
+    'Hidden test case. Its input and expected output are not shown.'
+
+/**
+ * Shown on an older coding result whose test case was deleted later. Newer
+ * results keep the values they were judged with, so they never show this.
+ */
+export const RESULT_TEST_DELETED_MESSAGE =
+    'Not available: this test case was deleted after the submission.'

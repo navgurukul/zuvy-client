@@ -107,6 +107,28 @@ export const TEST_VALUE_PATTERNS = {
     BOOLEAN: /^(true|false)$/i,
 } as const
 
+// ---- Coding questions: examples students see ----
+
+/**
+ * Most examples a question can have. Examples are short test cases shown in
+ * full to students under the problem; the student page shows the first two.
+ */
+export const MAX_CODING_EXAMPLES = 2
+
+/**
+ * Students read the examples, so each value is kept short (in characters).
+ * Bigger cases belong in the hidden test cases.
+ */
+export const EXAMPLE_VALUE_MAX_CHARS = 500
+
+/**
+ * Shown when a question in use has examples and the admin tries a change of
+ * inputs or types. Examples are not versioned yet, and that change would
+ * delete them along with students' results for them.
+ */
+export const EXAMPLES_IN_USE_MESSAGE =
+    'This question is used in a chapter or assessment and has examples students see. Changing the inputs or types would delete those examples and students\' results for them, so only "more test cases" is allowed for now.'
+
 /** Prefix for the default input names: input1, input2, ... */
 export const DEFAULT_INPUT_NAME_PREFIX = 'input'
 

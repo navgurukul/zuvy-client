@@ -26,9 +26,12 @@ import { Textarea } from '@/components/ui/textarea'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Lock, Plus, Trash2 } from 'lucide-react'
+import { Loader2, Lock, Plus, Trash2 } from 'lucide-react'
 import { NewCodingProblemFormProps } from './adminResourceComponentType'
+import CodingExamples from './CodingExamples'
 import TestUploadLauncher from './TestUploadLauncher'
+import { useActiveTestSet } from '@/app/[admin]/hooks/useActiveTestSet'
+import { useCodingExamples } from '@/app/[admin]/hooks/useCodingExamples'
 import { useCreateCodingQuestion } from '@/app/[admin]/hooks/useCreateCodingQuestion'
 import { useEditCodingQuestion } from '@/app/[admin]/hooks/useEditCodingQuestion'
 import { CodingQuestionDetails } from '@/app/[admin]/hooks/hookType'
@@ -118,6 +121,8 @@ export default function NewCodingProblemForm({
     } | null>(null)
     // True once a test session is open. Its setup is fixed from then on.
     const [isSessionStarted, setIsSessionStarted] = useState(false)
+    // True once the test-case tab says the test cases were published.
+    const [isPublished, setIsPublished] = useState(false)
     const isSaving = creating || updating
     // True from the moment Save is clicked until the request finishes.
     const savingRef = useRef(false)
@@ -153,6 +158,23 @@ export default function NewCodingProblemForm({
             '',
             ''
         )
+
+    // Examples students see can be added once the test cases are published:
+    // they must use the published inputs and types, loaded here at that point.
+    const publishedTests = useActiveTestSet(savedQuestion?.id ?? 0, isPublished)
+    const codingExamples = useCodingExamples({
+        questionId: savedQuestion?.id ?? 0,
+        initialExamples: [],
+        // Sent with every examples save, unchanged (the update request needs them).
+        getDetails: () => savedQuestion?.details ?? null,
+        onSaved: refreshList,
+    })
+
+    /** The test-case tab published the test cases (again): load their inputs and types. */
+    const handlePublished = () => {
+        if (isPublished) publishedTests.refetch({ silent: true })
+        else setIsPublished(true)
+    }
 
     /**
      * "Save" on the Details tab. Only the question details are sent, never
@@ -625,12 +647,44 @@ export default function NewCodingProblemForm({
 
                             {savedQuestion ? (
                                 // Opens the session and the test-case tab with the setup above.
-                                <TestUploadLauncher
-                                    questionId={savedQuestion.id}
-                                    getTestPlan={getTestPlan}
-                                    onSessionStarted={() => setIsSessionStarted(true)}
-                                    onClose={() => setIsDialogOpen(false)}
-                                />
+                                <>
+                                    <TestUploadLauncher
+                                        questionId={savedQuestion.id}
+                                        getTestPlan={getTestPlan}
+                                        onSessionStarted={() => setIsSessionStarted(true)}
+                                        onPublished={handlePublished}
+                                        onClose={() => setIsDialogOpen(false)}
+                                    />
+                                    {/* After publishing: optional examples for students. */}
+                                    {isPublished &&
+                                        (publishedTests.activeSet ? (
+                                            <CodingExamples
+                                                key={JSON.stringify(publishedTests.activeSet.signature)}
+                                                signature={publishedTests.activeSet.signature}
+                                                examples={codingExamples}
+                                            />
+                                        ) : publishedTests.error ? (
+                                            <div
+                                                role="alert"
+                                                className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/50 p-3 text-sm text-destructive"
+                                            >
+                                                Could not load the published test cases, so examples cannot be added yet: {publishedTests.error.message}
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    onClick={() => publishedTests.refetch()}
+                                                >
+                                                    Try again
+                                                </Button>
+                                            </div>
+                                        ) : publishedTests.loading ? (
+                                            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                                                <Loader2 size={16} className="animate-spin" />
+                                                Loading the published test cases...
+                                            </p>
+                                        ) : null)}
+                                </>
                             ) : (
                                 <div className="flex justify-end">
                                     <Button

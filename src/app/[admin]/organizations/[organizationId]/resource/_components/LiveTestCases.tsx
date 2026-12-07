@@ -49,6 +49,7 @@ import {
     showTestCasesTab,
 } from '@/utils/codingQuestion'
 import { formatBytes } from '@/utils/common'
+import CodingExamples from './CodingExamples'
 import LiveTestCaseEditor from './LiveTestCaseEditor'
 import TestSetupEditor from './TestSetupEditor'
 import { LiveTestCasesProps } from './adminResourceComponentType'
@@ -67,11 +68,15 @@ type HighlightRange = { from: number; to: number }
  *   move up one number, so the list is reloaded and the moved rows flash.
  * - While a test session is open (adding test cases), edit and delete are
  *   blocked. The admin can resume that session in its tab, or discard it.
+ * - Below the list: the examples students see (see CodingExamples). They
+ *   follow the live inputs, so they are locked while those may change.
  */
 export default function LiveTestCases({
     questionId,
     activeTestSet,
     openTestSession,
+    examples,
+    isInUse,
 }: LiveTestCasesProps) {
     // `admin` is the role segment of the URL ([admin] folder), e.g. "admin".
     const { admin: roleSegment, organizationId } = useParams()
@@ -171,7 +176,19 @@ export default function LiveTestCases({
     const isBlockedBySession = Boolean(session)
     const isBusy = deleting || abandoning || edit.saving
     const actionsDisabled =
-        isBlockedBySession || isBusy || Boolean(edit.editingTest) || isSetupOpen
+        isBlockedBySession ||
+        isBusy ||
+        Boolean(edit.editingTest) ||
+        isSetupOpen ||
+        examples.saving
+
+    // The examples use the live inputs and types, so they wait while a session
+    // or a change could still replace those.
+    const examplesLockedReason = isBlockedBySession
+        ? 'A test session is open for this question. Examples can be changed once it is published or discarded.'
+        : isBusy || Boolean(edit.editingTest) || isSetupOpen
+          ? 'Finish the change to the test cases above first.'
+          : null
 
     /** After the setup changed (inputs removed, or a session opened for it). */
     const handleSetupApplied = useCallback(() => {
@@ -183,6 +200,8 @@ export default function LiveTestCases({
         <TestSetupEditor
             questionId={questionId}
             activeSet={activeSet}
+            examples={examples}
+            isInUse={isInUse}
             onCancel={() => setIsSetupOpen(false)}
             onApplied={handleSetupApplied}
             onOutOfDate={reloadAll}
@@ -481,6 +500,15 @@ export default function LiveTestCases({
                             })}
                         </ul>
                     )}
+
+                    {/* A new key when the inputs or types change, so an open example form starts over. */}
+                    <CodingExamples
+                        key={JSON.stringify(activeSet.signature)}
+                        signature={activeSet.signature}
+                        examples={examples}
+                        lockedReason={examplesLockedReason}
+                        isInUse={isInUse}
+                    />
                 </>
             )}
 
