@@ -112,8 +112,9 @@ export function useBootcamps({
     const inFlightKeyRef = useRef<string>('') // key currently fetching
     const abortRef = useRef<AbortController | null>(null)
 
+    // orgId is part of the key: the navbar's instance stays mounted when the org changes
     const buildKey = (off: number) =>
-        `${stableLimit}|${off}|${searchTerm ?? ''}`
+        `${orgId}|${stableLimit}|${off}|${searchTerm ?? ''}`
 
     const doFetch = useCallback(
         async (off: number) => {
@@ -141,7 +142,8 @@ export function useBootcamps({
                 const url = searchTerm
                     ? `${base}&searchTerm=${encodeURIComponent(searchTerm)}`
                     : base
-                const res = await api.get<CoursesResponse>(url)
+                const res = await api.get<CoursesResponse>(url, { signal: ctrl.signal })
+                if (ctrl.signal.aborted) return // a newer request (e.g. another org) took over
                 setCourses(res.data.data)
                 getCourseData.getState().setBootcamps(res.data.data)
                 setTotalBootcamps(res.data.totalBootcamps)
@@ -157,8 +159,11 @@ export function useBootcamps({
                 }
             } finally {
                 if (inFlightKeyRef.current === key) inFlightKeyRef.current = ''
-                if (abortRef.current === ctrl) abortRef.current = null
-                setLoading(false)
+                // Only the latest request ends the loading state
+                if (abortRef.current === ctrl) {
+                    abortRef.current = null
+                    setLoading(false)
+                }
             }
         },
         [stableLimit, searchTerm, orgId]
