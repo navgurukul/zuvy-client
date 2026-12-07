@@ -761,6 +761,12 @@ export interface EditCodingQuestionData {
    * test cases as they are (always for questions with uploaded test cases).
    */
   testCases?: Array<{
+    /**
+     * The saved test case's id: the server updates that row. Leave it out for
+     * a new test case (the server adds it). A saved test case left out of the
+     * list is deleted.
+     */
+    id?: number;
     inputs: Array<{
       parameterType: string;
       parameterValue: any;

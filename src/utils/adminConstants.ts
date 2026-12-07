@@ -121,6 +121,13 @@ export const MAX_CODING_EXAMPLES = 2
  */
 export const EXAMPLE_VALUE_MAX_CHARS = 500
 
+/** Badge for a coding question that has no test cases yet (see hasNoTestCasesYet). */
+export const NO_TEST_CASES_LABEL = 'No test cases yet'
+
+/** Why such a question cannot be added to a chapter or an assessment. */
+export const NO_TEST_CASES_PICKER_HINT =
+    'This question has no test cases yet, so students could not be judged on it. Add its test cases in the question bank first.'
+
 /** Prefix for the default input names: input1, input2, ... */
 export const DEFAULT_INPUT_NAME_PREFIX = 'input'
 

@@ -57,6 +57,8 @@ export const codingQuestionSchema = z.object({
     inputBase64: z.null().optional(),
     examples: z.array(testCaseSchema),
     testCases: z.array(testCaseSchema),
+    /** Published uploaded test cases (0 if none; missing if the server could not count them). */
+    hiddenTestCount: z.number().optional(),
     expectedOutput: z.array(z.number()),
     solution: z.string(),
     createdAt: z.string(),

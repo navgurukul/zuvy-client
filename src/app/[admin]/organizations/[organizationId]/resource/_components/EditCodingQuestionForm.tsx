@@ -528,6 +528,10 @@ export default function EditCodingQuestionForm() {
             const mappedTestCases = question.testCases.map(
                 (testCase: TestCases) => ({
                     id: testCase.id,
+                    // The server's id of this saved test case. `id` above is
+                    // also used as a React key, and new test cases get a local
+                    // one (Date.now()), so only `savedId` is sent back on update.
+                    savedId: testCase.id,
                     inputs: testCase.inputs.map((input: TestCaseInput) => ({
                         id: Date.now() + Math.random(),
                         type: input.parameterType,
@@ -836,6 +840,13 @@ export default function EditCodingQuestionForm() {
                     }
 
                     return {
+                        // Saved test cases keep their id, so the server updates
+                        // those rows instead of deleting and adding them again.
+                        // New ones have no id and are added. Test cases removed
+                        // here are left out, so the server deletes them.
+                        ...(typeof testCase.savedId === 'number' && {
+                            id: testCase.savedId,
+                        }),
                         inputs: finalInputs,
                         expectedOutput: {
                             parameterType: testCase.output.type,

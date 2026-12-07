@@ -818,6 +818,21 @@ export const withoutExampleIds = (examples: ReadonlyArray<InlineTestCase>) =>
     examples.map(({ id: _id, ...example }) => example)
 
 /**
+ * True when a question from the question list has no test cases at all yet:
+ * no inline test cases and no published uploaded ones (for example, its first
+ * test session expired before publishing). Students could not be judged on
+ * it, so it is marked in the list and cannot be added to a chapter or an
+ * assessment. When the server could not count the uploaded test cases
+ * (`hiddenTestCount` missing), the question is not marked.
+ */
+export const hasNoTestCasesYet = (
+    question: { testCases?: unknown; hiddenTestCount?: unknown } | null | undefined
+) =>
+    Array.isArray(question?.testCases) &&
+    question.testCases.length === 0 &&
+    question.hiddenTestCount === 0
+
+/**
  * A server message about the examples, in the words the admin sees. The server
  * calls them "test case N" or "inline test case N", counted in id order, which
  * is the order of the examples list. For example, "Test case 2: the expected
