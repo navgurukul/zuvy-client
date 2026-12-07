@@ -2035,7 +2035,7 @@ export const EditProfilePage: React.FC = () => {
                           </p>
                         </div>
                         <div>
-                          <p className="text-xs text-muted-foreground font-medium mb-1">Expected graduation</p>
+                          <p className="text-xs text-muted-foreground font-medium mb-1">{step1?.yearOfStudy === 'passed_out' ? 'Graduation Date' : 'Expected Graduation'}</p>
                           <p className="font-medium">{step1?.graduationDate ? `${step1.graduationDate.month} ${step1.graduationDate.year}` : '-'}</p>
                         </div>
                         
@@ -2372,7 +2372,7 @@ export const EditProfilePage: React.FC = () => {
                               </div>
                               
                               <div>
-                                <Label className="font-medium">Expected Graduation *</Label>
+                                <Label className="font-medium">{(editedData?.step1?.yearOfStudy ?? step1.yearOfStudy) === 'passed_out' ? 'Graduation Date *' : 'Expected Graduation *'}</Label>
                                 <div className="grid grid-cols-2 gap-4 mt-2">
                                   <Select
                                     value={editedData?.step1?.graduationDate?.month ?? step1.graduationDate.month}
