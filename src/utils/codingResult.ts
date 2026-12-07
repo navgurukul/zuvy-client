@@ -8,14 +8,19 @@
  *   These are shown first, because the test case may have changed since.
  * - Older results have both set to null. They still link to their test case
  *   (`testCases`), whose current values are shown, as before.
- * - The link is null when the test case was deleted later. Such a row has no
- *   values to show, and the page must not break.
+ * - When the test case was deleted later, the server sends a stand-in in
+ *   `testCases` with `id: null` (it can also be null on older servers). A
+ *   stand-in is never treated as a link: newer rows show their stored text,
+ *   and older rows (stand-in with no inputs and an empty expected output)
+ *   show that the test case was deleted. The page must not break.
  * - Hidden (uploaded) test cases never show their values: `hidden` is true,
  *   or `testSetId` is set, and the stored values are null.
  */
 
 /** The test case a result links to (current values, older results only). */
 export type LinkedResultTestCase = {
+    /** Null on a stand-in for a deleted test case. */
+    id?: number | null
     inputs?: unknown
     expectedOutput?: { parameterType?: string; parameterValue?: unknown } | null
 }
@@ -62,7 +67,10 @@ export const getResultTestView = (
         (row?.testSetId !== null && row?.testSetId !== undefined)
     if (!row || isHidden) return { isHidden, ...EMPTY_VIEW }
 
-    const linked = row.testCases ?? null
+    // A deleted test case comes back as a stand-in with `id: null`. Its values
+    // are the judged text (or empty, for older results), so never show it as a link.
+    const linked =
+        row.testCases && row.testCases.id !== null ? row.testCases : null
     return {
         isHidden: false,
         inputText: typeof row.stdIn === 'string' ? row.stdIn : null,
