@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { api } from '@/utils/axios.config'
-import { toInlineTestCases } from '@/utils/codingQuestion'
+import { toExampleErrorMessage, toInlineTestCases } from '@/utils/codingQuestion'
 import {
     CodingQuestionDetails,
     InlineTestCase,
@@ -87,11 +87,14 @@ export const useCodingExamples = ({
                 onSavedRef.current?.()
                 return null
             } catch (err: any) {
-                return (
+                // 400: a value does not fit its type. 409: an example does not
+                // use the published inputs and types. The server's message
+                // names the example and the value, so show it, in our words.
+                const message: string =
                     err?.response?.data?.message ||
                     err?.message ||
                     'Something went wrong. Please try again.'
-                )
+                return toExampleErrorMessage(message)
             } finally {
                 savingRef.current = false
                 setSaving(false)

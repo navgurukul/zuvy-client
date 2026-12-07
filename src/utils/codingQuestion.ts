@@ -683,6 +683,9 @@ export const getLiveTestChangeErrorMessage = (error: TestUploadApiError) => {
             return 'A test session is open for this question, so nothing was changed. Publish or discard that session first.'
         case TEST_UPLOAD_ERROR_CODES.SIGNATURE_CHANGED:
             return 'The inputs or output of the live test cases were changed somewhere else, so nothing was changed. The list has been reloaded. Check it and try again.'
+        case TEST_UPLOAD_ERROR_CODES.SIGNATURE_MISMATCH:
+            // Opening a session: an example uses other inputs or types than the ones chosen.
+            return `The examples students see use other inputs or types than this change, so nothing was changed. Delete those examples first (or keep the inputs and types the same), then try again. Server message: ${toExampleErrorMessage(error.message)}`
         case TEST_UPLOAD_ERROR_CODES.NO_ACTIVE_TESTS:
             return 'This question has no live test cases any more, so nothing was changed. The list has been reloaded. Set up its test cases again.'
         case TEST_UPLOAD_ERROR_CODES.TOO_FEW_TESTS:
@@ -813,6 +816,16 @@ export const toInlineTestCases = (raw: unknown): InlineTestCase[] => {
  */
 export const withoutExampleIds = (examples: ReadonlyArray<InlineTestCase>) =>
     examples.map(({ id: _id, ...example }) => example)
+
+/**
+ * A server message about the examples, in the words the admin sees. The server
+ * calls them "test case N" or "inline test case N", counted in id order, which
+ * is the order of the examples list. For example, "Test case 2: the expected
+ * output should be a 32-bit integer" becomes "Example 2: the expected output
+ * should be a 32-bit integer".
+ */
+export const toExampleErrorMessage = (message: string) =>
+    message.replace(/\b(?:inline )?test case (\d+)/gi, 'Example $1')
 
 /**
  * True when an example has the same input names and types (in order) and the

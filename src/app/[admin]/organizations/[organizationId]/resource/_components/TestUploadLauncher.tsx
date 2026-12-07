@@ -18,9 +18,13 @@ import { toast } from '@/components/ui/use-toast'
 import { useOpenTestUpload } from '@/app/[admin]/hooks/useOpenTestUpload'
 import { useTestCasesChannel } from '@/app/[admin]/hooks/useTestCasesChannel'
 import { TestUploadSession } from '@/app/[admin]/hooks/hookType'
-import { TEST_CASES_MESSAGE_TYPES } from '@/utils/adminConstants'
+import {
+    TEST_CASES_MESSAGE_TYPES,
+    TEST_UPLOAD_ERROR_CODES,
+} from '@/utils/adminConstants'
 import {
     formatTestUploadExpiry,
+    getLiveTestChangeErrorMessage,
     getTestCasesPagePath,
     getTestCasesWindowName,
     releaseTestCasesTab,
@@ -129,7 +133,12 @@ export default function TestUploadLauncher({
         }
         toast.error({
             title: 'Could not start adding test cases',
-            description: result.error.message,
+            // An example that uses other inputs or types gets a plain message;
+            // other errors show the server's message as it is.
+            description:
+                result.error.errorCode === TEST_UPLOAD_ERROR_CODES.SIGNATURE_MISMATCH
+                    ? getLiveTestChangeErrorMessage(result.error)
+                    : result.error.message,
         })
     }
 
