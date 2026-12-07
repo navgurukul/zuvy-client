@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '@/utils/axios.config'
 import { Mentor, MentorsApiResponse, MentorsPaginatedResponse, ParsedMentorsResponse, GetMentorsParams } from './hookTypes'
 
@@ -43,14 +43,27 @@ const getErrorMessage = (error: unknown): string => {
     return message || 'Failed to fetch mentors'
 }
 
-export function useMentors(search?: string, initialFetch = true, limit = 10, offset = 0, organizationId?: string | number) {
+export function useMentors(
+    search?: string,
+    initialFetch = true,
+    limit = 10,
+    offset = 0,
+    organizationId?: string | number,
+    expertise?: string[],
+    available = false
+) {
+    // Joined key keeps the fetch effect stable when callers pass a new array with the same values
+    const expertiseKey = (expertise || []).join(',')
     const [mentors, setMentors] = useState<Mentor[]>([])
     const [loading, setLoading] = useState<boolean>(!!initialFetch)
     const [error, setError] = useState<string | null>(null)
     const [total, setTotal] = useState<number>(0)
     const [hasMore, setHasMore] = useState<boolean>(false)
+    // Only the latest request may update state (pagination and the URL effect can both fetch)
+    const latestRequestRef = useRef(0)
 
     const getMentors = useCallback(async (params: GetMentorsParams = {}) => {
+        const requestId = ++latestRequestRef.current
         try {
             setLoading(true)
             setError(null)
@@ -74,29 +87,50 @@ export function useMentors(search?: string, initialFetch = true, limit = 10, off
                 queryParams.append('organizationId', String(params.organizationId))
             }
 
-            const url = `/student/mentors${queryParams.toString() ? `?${queryParams.toString()}` : ''}`
+            if (params.available) {
+                queryParams.append('available', 'true')
+            }
+
+            // Skill slugs, comma-separated: expertise=react,node-js
+            const expertiseSlugs = (params.expertise || []).map((slug) => slug.trim()).filter(Boolean)
+            const queryParts = [queryParams.toString()]
+            if (expertiseSlugs.length > 0) {
+                queryParts.push(`expertise=${expertiseSlugs.map(encodeURIComponent).join(',')}`)
+            }
+            const query = queryParts.filter(Boolean).join('&')
+
+            const url = `/student/mentors${query ? `?${query}` : ''}`
             const response = await api.get<MentorsApiResponse>(url)
             const parsedResponse = parseMentorsResponse(response.data)
+            if (requestId !== latestRequestRef.current) return
 
             setMentors(parsedResponse.data)
             setTotal(parsedResponse.total)
             setHasMore(parsedResponse.hasMore)
         } catch (error) {
+            if (requestId !== latestRequestRef.current) return
             console.error('Error fetching mentors:', error)
             setMentors([])
             setTotal(0)
             setHasMore(false)
             setError(getErrorMessage(error))
         } finally {
-            setLoading(false)
+            if (requestId === latestRequestRef.current) setLoading(false)
         }
     }, [])
 
     useEffect(() => {
         if (initialFetch) {
-            getMentors({ searchTerm: search, limit, offset, organizationId })
+            getMentors({
+                searchTerm: search,
+                limit,
+                offset,
+                organizationId,
+                expertise: expertiseKey ? expertiseKey.split(',') : [],
+                available,
+            })
         }
-    }, [initialFetch, getMentors, limit, offset, organizationId, search])
+    }, [initialFetch, getMentors, limit, offset, organizationId, search, expertiseKey, available])
 
     return {
         mentors,

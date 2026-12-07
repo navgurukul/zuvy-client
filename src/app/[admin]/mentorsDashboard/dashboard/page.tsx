@@ -30,6 +30,9 @@ import { MentorDashboardSkeleton } from "@/app/[admin]/organizations/[organizati
 import { Progress } from "@nextui-org/react"
 import { cn } from "@/lib/utils"
 
+/** Sessions the dashboard's schedule card lists */
+const SCHEDULE_ROWS = 5
+
 const formatDateTime = (value: string) =>
   new Date(value).toLocaleString("en-US", {
     month: "short",
@@ -172,16 +175,19 @@ function DashboardPageContent() {
   const searchParams = useSearchParams()
   const orgId = searchParams.get("orgId")
   const role = pathname.split("/")[1]
-  const {
-    sessions: completedSessions,
-    loading: completedSessionsLoading,
-    error: completedSessionsError,
-  } = useMyMentorSessions(true, "/instructor/mentor-sessions/my", "completed", "desc")
+  // The schedule card shows the next SCHEDULE_ROWS sessions (ongoing first), so only
+  // that many are fetched; the totals come from the metrics
   const {
     sessions: upcomingSessions,
     loading: upcomingSessionsLoading,
     error: upcomingSessionsError,
-  } = useMyMentorSessions(true, "/instructor/mentor-sessions/my", "upcoming", "asc")
+  } = useMyMentorSessions(true, "/instructor/mentor-sessions/my", "upcoming", "asc", "start", SCHEDULE_ROWS)
+  // Happening now (started, not ended): listed first, above the upcoming ones
+  const {
+    sessions: ongoingSessions,
+    loading: ongoingSessionsLoading,
+    error: ongoingSessionsError,
+  } = useMyMentorSessions(true, "/instructor/mentor-sessions/my", "ongoing", "asc", "start", SCHEDULE_ROWS)
   const {
     metrics,
     loading: metricsLoading,
@@ -197,11 +203,15 @@ function DashboardPageContent() {
   } = useNotifications()
 
   const isInitialLoading =
-    completedSessionsLoading ||
     metricsLoading ||
     notificationsLoading
 
   const upcomingSessionsCount = Number(metrics?.sessions?.upcoming) || 0
+  const ongoingSessionsCount = Number(metrics?.sessions?.ongoing) || 0
+  const listLoading = upcomingSessionsLoading || ongoingSessionsLoading
+  const listError = upcomingSessionsError || ongoingSessionsError
+  const ongoingIds = new Set(ongoingSessions.map((session) => session.id))
+  const scheduleSessions = [...ongoingSessions, ...upcomingSessions.filter((session) => !ongoingIds.has(session.id))]
   const isEmptyDashboard = (Number(metrics?.utilization?.totalSlots) || 0) === 0
   // return isInitialLoading ? (
   //   <MentorDashboardSkeleton />
@@ -216,8 +226,10 @@ function DashboardPageContent() {
     (n) => n.type === "RESCHEDULE_REQUEST"
   )
 
+  // Mentors get BOOKING_CREATED, RESCHEDULE_REQUEST, BOOKING_CANCELLED and FEEDBACK_SUBMITTED.
+  // There is no UPCOMING_SESSION type, and session reminders go to students only.
   const upcomingNotifications = unreadNotifications.filter(
-    (n) => n.type === "UPCOMING_SESSION" || n.type === "BOOKING_CREATED"
+    (n) => n.type === "BOOKING_CREATED"
   )
 
   const getSessionsLink = (tab: string) => {
@@ -322,7 +334,7 @@ function DashboardPageContent() {
       dashboardAlerts.push({
         ids: upcomingNotifications.map((n) => n.id),
         type: "upcoming",
-        message: `${upcomingNotifications.length} sessions starting soon`,
+        message: `${upcomingNotifications.length} new sessions booked`,
         actionLabel: "View All",
         link: getSessionsLink("upcoming"),
       })
@@ -343,8 +355,8 @@ function DashboardPageContent() {
       <div className="max-w-5xl mx-auto px-6 py-10">
         <Card className="border-border">
           <CardContent className="flex flex-col items-center justify-center text-center py-24">
-            <div className="h-14 w-14 rounded-full bg-emerald-50 flex items-center justify-center mb-4">
-              <Calendar className="h-7 w-7 text-emerald-700" />
+            <div className="h-14 w-14 rounded-full bg-emerald-50 dark:bg-emerald-950/60 flex items-center justify-center mb-4">
+              <Calendar className="h-7 w-7 text-emerald-700 dark:text-emerald-300" />
             </div>
 
             <h2 className="text-2xl font-semibold ">
@@ -374,7 +386,7 @@ function DashboardPageContent() {
     )
   }
   return (
-    <div className="max-w-6xl mx-auto px-6 py-6 space-y-5">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-5">
       {dashboardAlerts.length > 0 && (
         <div className="space-y-3 mb-4 text-left">
           {dashboardAlerts.map((alert: any, index) => (
@@ -383,13 +395,13 @@ function DashboardPageContent() {
               className={cn(
                 "flex items-center justify-between rounded-lg border px-4 py-3 shadow-sm",
                 alert.type === "reschedule"
-                  ? "border-amber-200 bg-amber-50 dark:bg-amber-100/30 text-amber-900 dark:text-amber-500"
+                  ? "border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-100/30 text-amber-900 dark:text-amber-500"
                   : "border-emerald-200 bg-emerald-50 text-emerald-950 dark:bg-emerald-100/30 dark:text-emerald-500"
               )}
             >
               <div className="flex items-center gap-2">
                 {alert.type === "reschedule" ? (
-                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                  <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
                 ) : (
                   <Users className="h-4 w-4 text-emerald-600 shrink-0" />
                 )}
@@ -405,8 +417,8 @@ function DashboardPageContent() {
                     className={cn(
                       "text-xs font-semibold",
                       alert.type === "reschedule"
-                        ? "border-amber-300 text-amber-700 hover:bg-amber-100 hover:text-amber-800 bg-amber-50"
-                        : "border-emerald-300 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 bg-emerald-50"
+                        ? "border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 hover:text-amber-800 dark:hover:text-amber-200 bg-amber-50 dark:bg-amber-950/60"
+                        : "border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 hover:text-emerald-800 dark:hover:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60"
                     )}
                   >
                     <Link href={alert.link}>
@@ -445,7 +457,9 @@ function DashboardPageContent() {
               <div className="text-left">
                 <p className="text-2xl font-bold">{upcomingSessionsCount}</p>
                 <p className="text-xs text-muted-foreground">Upcoming Sessions</p>
-                <p className="text-xs  mt-0">Next on your schedule</p>
+                <p className="text-xs  mt-0">
+                  {ongoingSessionsCount > 0 ? `${ongoingSessionsCount} happening now` : "Next on your schedule"}
+                </p>
               </div>
             </div>
 
@@ -517,12 +531,13 @@ function DashboardPageContent() {
         </Card>
       </div>
 
-      <div className="grid lg:grid-cols-3 gap-6">
+      {/* One column on phones; a session row can't widen it (min-w-0) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 [&>*]:min-w-0">
         <div className="lg:col-span-2 space-y-6">
-          <Card className='rounded-lg shadow-sm border-slate-200 hover:shadow-md transition-shadow min-h-[300px] flex flex-col'>
+          <Card className='rounded-lg shadow-sm border-slate-200 dark:border-border hover:shadow-md transition-shadow min-h-[300px] flex flex-col'>
             <CardHeader className="flex flex-row justify-between items-center">
               <CardTitle className="text-sm">Upcoming Sessions</CardTitle>
-              <Button asChild size="sm" variant="link" className="text-emerald-700 text-xs font-semibold p-0 h-auto">
+              <Button asChild size="sm" variant="link" className="text-emerald-700 dark:text-emerald-300 text-xs font-semibold p-0 h-auto">
                 <Link href={`/${role}/mentorsDashboard/sessions`}>
                   View all <ArrowRight className="ml-1 w-3 h-3" />
                 </Link>
@@ -530,18 +545,18 @@ function DashboardPageContent() {
             </CardHeader>
 
             <CardContent className="">
-              {upcomingSessionsLoading && <p className="text-sm text-muted-foreground">Loading upcoming sessions...</p>}
-              {!upcomingSessionsLoading && upcomingSessionsError && <p className="text-sm text-red-500">{upcomingSessionsError}</p>}
-              {!upcomingSessionsLoading && !upcomingSessionsError && upcomingSessions.length === 0 && (
+              {listLoading && <p className="text-sm text-muted-foreground">Loading upcoming sessions...</p>}
+              {!listLoading && listError && <p className="text-sm text-red-500">{listError}</p>}
+              {!listLoading && !listError && scheduleSessions.length === 0 && (
                 <div className='flex flex-col items-center justify-center text-center mt-10'>
                   <CalendarX className="h-8 w-8 text-muted-foreground" />
                   <p className="text-sm font-semibold text-text-primary">No upcoming sessions</p>
                   <p className="text-xs text-text-muted mt-0.5">Update your availability to let learners book sessions</p>
                 </div>
               )}
-              {!upcomingSessionsLoading &&
-                !upcomingSessionsError &&
-                upcomingSessions.slice(0, 5).map((session) => (
+              {!listLoading &&
+                !listError &&
+                scheduleSessions.slice(0, SCHEDULE_ROWS).map((session) => (
                   <div key={session.id} className=" border-b p-3 flex items-center justify-between gap-3 mb-0">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-800/50 text-xs font-semibold text-emerald-700 dark:text-emerald-600">
@@ -560,7 +575,11 @@ function DashboardPageContent() {
                         </p>
                       </div>
                     </div>
-                    <Badge className="bg-green-100 text-green-700 hover:bg-green-100 hover:text-green-700">{session.status}</Badge>
+                    {ongoingIds.has(session.id) ? (
+                      <Badge className="bg-red-50 text-red-700 hover:bg-red-50 dark:hover:bg-red-950/50 hover:text-red-700 dark:hover:text-red-300 dark:bg-red-950/40 dark:text-red-300">Live now</Badge>
+                    ) : (
+                      <Badge className="bg-green-100 dark:bg-green-950/60 text-green-700 dark:text-green-300 hover:bg-green-100 dark:hover:bg-green-950/60 hover:text-green-700 dark:hover:text-green-300">{session.status}</Badge>
+                    )}
                   </div>
                 ))}
             </CardContent>
@@ -579,10 +598,10 @@ function DashboardPageContent() {
                 className="w-full p-3 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-muted rounded-lg group transition-colors"
               >
                 <div className="flex items-center gap-3">
-                  <div className="p-2 bg-emerald-50 dark:bg-emerald-800/30 rounded-full"><Calendar className="w-4 h-4 text-emerald-700" /></div>
+                  <div className="p-2 bg-emerald-50 dark:bg-emerald-800/30 rounded-full"><Calendar className="w-4 h-4 text-emerald-700 dark:text-emerald-300" /></div>
                   <div className="text-left">
                     <p className="text-xs font-bold text-foreground">Manage Availability</p>
-                    <p className="text-[10px] text-slate-400">Set your open slots</p>
+                    <p className="text-[10px] text-slate-400 dark:text-muted-foreground">Set your open slots</p>
                   </div>
                 </div>
                 <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500" />
@@ -596,7 +615,7 @@ function DashboardPageContent() {
                   <div className="p-2 bg-orange-50 dark:bg-emerald-800/30 rounded-full"><BookOpen className="w-4 h-4 text-orange-600" /></div>
                   <div className="text-left">
                     <p className="text-xs font-bold text-foreground">View All Sessions</p>
-                    <p className="text-[10px] text-slate-400">Upcoming & past sessions</p>
+                    <p className="text-[10px] text-slate-400 dark:text-muted-foreground">Upcoming & past sessions</p>
                   </div>
                 </div>
                 <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500" />
@@ -610,7 +629,7 @@ function DashboardPageContent() {
                   <div className="p-2 bg-emerald-50 dark:bg-emerald-800/30 rounded-full"><BarChart3 className="w-4 h-4 text-emerald-500" /></div>
                   <div className="text-left">
                     <p className="text-xs font-bold text-foreground">Performance Metrics</p>
-                    <p className="text-[10px] text-slate-400">Ratings & session stats</p>
+                    <p className="text-[10px] text-slate-400 dark:text-muted-foreground">Ratings & session stats</p>
                   </div>
                 </div>
                 <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500" />
