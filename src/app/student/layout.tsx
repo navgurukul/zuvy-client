@@ -11,6 +11,7 @@ import UnauthorizedStudent from '@/components/UnauthorizedStudent';
 import { Toaster } from "@/components/ui/toaster";
 import { Inter } from "next/font/google";
 import ZoeBanner from '../_components/ZoeBanner';
+import ReadingDisplayApplier from './_components/reading-display/ReadingDisplayApplier';
 import { useLatestUpdatedCourse } from '@/app/student/hooks/useLatestUpdatedCourse';
 import { useMentors } from '@/app/student/hooks/useMentors';
 
@@ -111,6 +112,7 @@ function StudentLayoutContent({
             <div className="h-screen overflow-hidden bg-background flex flex-col font-manrope">
 
                 <ThemeInitializer />
+                <ReadingDisplayApplier />
                 <div className="sticky top-0 z-50">
                     <ZoeBanner
                         isVisible={showZoeBanner && !hideHeader}

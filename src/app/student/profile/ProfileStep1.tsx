@@ -1294,9 +1294,7 @@ export const ProfileStep1Component: React.FC<ProfileStep1Props> = ({
                   </Label>
                   <Select
                     value={formData.yearOfStudy}
-                    onValueChange={(value) =>
-                      setFormData((prev) => ({ ...prev, yearOfStudy: value as any }))
-                    }
+                    onValueChange={(value) => handleSelectChange('yearOfStudy', value)}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Select year of study" />
@@ -1318,9 +1316,10 @@ export const ProfileStep1Component: React.FC<ProfileStep1Props> = ({
                 </div>
 
                 {/* Graduation Date */}
+                {formData.yearOfStudy && (
                 <div className="space-y-2">
                   <Label className="font-medium text-left block">
-                    Graduation Date <span className="text-destructive">*</span>
+                    {formData.yearOfStudy === 'passed_out' ? 'Graduation Date' : 'Expected Graduation'} <span className="text-destructive">*</span>
                   </Label>
                   <div className="grid grid-cols-2 gap-4">
                     <Select
@@ -1428,6 +1427,7 @@ export const ProfileStep1Component: React.FC<ProfileStep1Props> = ({
                     </p>
                   )}
                 </div>
+                )}
               </div>
 
               {/* Current Status */}

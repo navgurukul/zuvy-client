@@ -42,6 +42,29 @@ const nextConfig = {
             { hostname: 'lh4.googleusercontent.com' },
         ],
     },
+    webpack: (config, { isServer }) => {
+        // Read aloud (speech-to-speech → Piper TTS) needs onnxruntime-web, but it must
+        // never be bundled:
+        //  - client: bundling breaks the Next 14 build (ORT's import.meta workers), so we
+        //    use the global `ort` loaded at runtime from the CDN (reading-display/loadOrt.ts)
+        //  - server: read-aloud is `ssr: false` and never runs there; bundling it only
+        //    produces "Critical dependency: require function..." warnings
+        const ortModules = ['onnxruntime-web', 'onnxruntime-web/wasm', 'onnxruntime-web/webgpu']
+        const ortExternals = Object.fromEntries(
+            ortModules.map((m) => [m, isServer ? `commonjs ${m}` : 'ort'])
+        )
+        const existing = config.externals
+            ? Array.isArray(config.externals)
+                ? config.externals
+                : [config.externals]
+            : []
+        config.externals = [...existing, ortExternals]
+
+        if (!isServer) {
+            config.resolve.fallback = { ...config.resolve.fallback, fs: false, path: false }
+        }
+        return config
+    },
 }
 
 module.exports = nextConfig
