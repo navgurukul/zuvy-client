@@ -16,6 +16,7 @@ import { useOnboardingStorage } from '@/app/student/hooks/use-profile'
 import { useLatestUpdatedCourse } from '@/app/student/hooks/useLatestUpdatedCourse'
 import { getMentorsHref } from '@/utils/studentMentorshipRoutes'
 import { CAREER_TOUR_BOOTCAMP_IDS } from '@/lib/utils'
+import ReadingDisplayPanel, { ReadingDisplayButton } from './reading-display/ReadingDisplayPanel'
 
 const Header = () => {
     const { isDark, toggleTheme } = useThemeStore()
@@ -320,6 +321,10 @@ const Header = () => {
                         </DropdownMenu>
                     </div>
                 )}
+
+                {/* Reading & display settings */}
+                <ReadingDisplayButton />
+                <ReadingDisplayPanel />
 
                 {/* Theme toggle */}
                 <Button

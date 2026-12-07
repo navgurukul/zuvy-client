@@ -31,6 +31,15 @@ export default function RootLayout({
 }) {
     return (
         <html lang="en" className="light">
+            <head>
+                {/* Zuvy Design System fonts: Switzer (body) + Plein (headings) */}
+                <link rel="preconnect" href="https://api.fontshare.com" />
+                <link rel="preconnect" href="https://cdn.fontshare.com" crossOrigin="anonymous" />
+                <link
+                    rel="stylesheet"
+                    href="https://api.fontshare.com/v2/css?f[]=switzer@100,300,400,401,500,600,700,800&f[]=plein@400,500,700,900&display=swap"
+                />
+            </head>
             <body
                 className={cn(
                     'min-h-screen text-center font-body antialiased',
