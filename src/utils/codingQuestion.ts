@@ -814,10 +814,6 @@ export const toInlineTestCases = (raw: unknown): InlineTestCase[] => {
 export const withoutExampleIds = (examples: ReadonlyArray<InlineTestCase>) =>
     examples.map(({ id: _id, ...example }) => example)
 
-/** True when a coding question is used in a chapter or assessment (`usage` from the question list). */
-export const isCodingQuestionInUse = (question: { usage?: unknown } | undefined) =>
-    Number(question?.usage) > 0
-
 /**
  * True when an example has the same input names and types (in order) and the
  * same output type as the hidden test cases. The server refuses examples that

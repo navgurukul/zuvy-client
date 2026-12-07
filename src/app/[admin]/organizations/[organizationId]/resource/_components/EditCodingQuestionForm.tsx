@@ -57,7 +57,6 @@ import {
     removeInputFromTestCases,
     toCodingQuestionDetails,
     validateCodingInputValue,
-    isCodingQuestionInUse,
 } from '@/utils/codingQuestion'
 import { CODING_DETAIL_FIELDS } from '@/utils/adminConstants'
 import LiveTestCases from './LiveTestCases'
@@ -1117,12 +1116,6 @@ export default function EditCodingQuestionForm() {
                                     activeTestSet={activeTestSet}
                                     openTestSession={openTestSession}
                                     examples={codingExamples}
-                                    // Used in a chapter or assessment: saved
-                                    // examples are locked (not versioned yet).
-                                    isInUse={
-                                        isQuestionUsed ||
-                                        isCodingQuestionInUse(selectCodingQuestion[0])
-                                    }
                                 />
                             ) : (
                             <div className="text-left">

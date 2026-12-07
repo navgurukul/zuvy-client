@@ -45,18 +45,16 @@ const VALUE_BOX_CLASS =
  *   test cases. They cannot be changed here.
  * - Add, edit and delete save straight away (see useCodingExamples). An edit
  *   keeps the example's id, so the server updates that row only.
- * - Examples are not versioned yet. Once the question is used in a chapter or
- *   assessment, saved examples cannot be edited or deleted: the server would
- *   show students' past results next to the new values, or delete those
- *   results. New examples can still be added; they do not touch old results.
+ * - Editing or deleting is safe even when students have submitted: each
+ *   result keeps the values it was judged with, and the server no longer
+ *   deletes results with their test case.
  * - Examples saved with other inputs (the server should never allow this) are
- *   shown with a warning and can only be deleted (not while in use).
+ *   shown with a warning and can only be deleted.
  */
 export default function CodingExamples({
     signature,
     examples,
     lockedReason = null,
-    isInUse = false,
 }: CodingExamplesProps) {
     const { examples: saved, saving, saveExamples } = examples
     // One type per field: the inputs in order, then the output.
@@ -75,14 +73,8 @@ export default function CodingExamples({
         (example) => !exampleMatchesSignature(example, signature)
     )
     const isLocked = Boolean(lockedReason) || saving
-    const canAdd =
-        !isLocked &&
-        !hasMismatch &&
-        editing === null &&
-        saved.length < MAX_CODING_EXAMPLES
-    // Editing or deleting a saved example would change or delete students'
-    // results for it, so it is only allowed while the question is not in use.
-    const canChangeSaved = !isLocked && !hasMismatch && editing === null && !isInUse
+    const canChangeSaved = !isLocked && !hasMismatch && editing === null
+    const canAdd = canChangeSaved && saved.length < MAX_CODING_EXAMPLES
 
     const closeEditor = () => {
         setEditing(null)
@@ -132,8 +124,6 @@ export default function CodingExamples({
 
     const handleSave = async () => {
         if (editing === null || isLocked) return
-        // The question came into use while the editor was open.
-        if (editing !== 'new' && isInUse) return
         const errors = getExampleValueErrors(fieldTypes, values)
         if (Object.keys(errors).length > 0) {
             setFieldErrors(errors)
@@ -164,7 +154,7 @@ export default function CodingExamples({
     }
 
     const confirmDelete = async () => {
-        if (exampleToDelete === null || isInUse) return
+        if (exampleToDelete === null) return
         const index = exampleToDelete
         setExampleToDelete(null)
         const error = await saveExamples(saved.filter((_, i) => i !== index))
@@ -180,7 +170,6 @@ export default function CodingExamples({
 
     const confirmDeleteAll = async () => {
         setIsDeleteAllOpen(false)
-        if (isInUse) return
         const error = await saveExamples([])
         if (error) {
             toast.error({ title: 'The examples were not deleted', description: error })
@@ -221,16 +210,6 @@ export default function CodingExamples({
                 </p>
             )}
 
-            {isInUse && saved.length > 0 && (
-                <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
-                    <Lock size={14} className="mt-0.5 shrink-0" />
-                    This question is used in a chapter or assessment. Examples
-                    are not versioned yet, so saved examples cannot be edited or
-                    deleted: that would change or delete students&apos; past
-                    results. You can still add a new example.
-                </p>
-            )}
-
             {hasMismatch && (
                 <div
                     role="alert"
@@ -248,7 +227,7 @@ export default function CodingExamples({
                             size="sm"
                             variant="outline"
                             className="text-destructive hover:text-destructive"
-                            disabled={isLocked || isInUse}
+                            disabled={isLocked}
                             onClick={() => setIsDeleteAllOpen(true)}
                         >
                             Delete all examples

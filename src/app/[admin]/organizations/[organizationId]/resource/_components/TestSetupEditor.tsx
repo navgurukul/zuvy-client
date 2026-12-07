@@ -44,7 +44,6 @@ import {
 } from '@/app/[admin]/hooks/hookType'
 import {
     CODING_DATA_TYPES,
-    EXAMPLES_IN_USE_MESSAGE,
     MAX_TEST_CASES,
     MAX_TEST_INPUTS,
     MIN_TEST_CASES,
@@ -98,17 +97,13 @@ type PendingChange = {
  * change of inputs or types while they exist. So every change except "more
  * test cases" deletes them first (the confirmation says so). If the change
  * then fails, they are put back. Once a session is open they stay deleted:
- * the admin adds new ones after publishing.
- *
- * Examples are not versioned yet, and deleting one also deletes students'
- * results for it. So while the question is in use and has examples, only
- * "more test cases" is allowed here.
+ * the admin adds new ones after publishing. Students' results for the deleted
+ * examples are kept (each result stores the values it was judged with).
  */
 export default function TestSetupEditor({
     questionId,
     activeSet,
     examples,
-    isInUse,
     onCancel,
     onApplied,
     onOutOfDate,
@@ -125,9 +120,6 @@ export default function TestSetupEditor({
     const { removeTestInputs, removing } = useRemoveTestInputs(questionId)
     const isBusy = opening || removing || examples.saving
     const exampleCount = examples.examples.length
-    // A change of inputs or types would delete the examples (and students'
-    // results for them), which is not allowed while the question is in use.
-    const examplesBlockChanges = isInUse && exampleCount > 0
 
     const [pending, setPending] = useState<PendingChange | null>(null)
 
@@ -180,13 +172,6 @@ export default function TestSetupEditor({
         if (change.kind === 'fewer-tests') {
             form.setError('testCount', {
                 message: `To have fewer test cases, delete them from the list instead. There are ${activeSet?.testCount} now.`,
-            })
-            return
-        }
-        if (examplesBlockChanges && change.kind !== 'add-tests') {
-            toast.error({
-                title: 'This change is not allowed',
-                description: EXAMPLES_IN_USE_MESSAGE,
             })
             return
         }
@@ -401,12 +386,6 @@ export default function TestSetupEditor({
                             ? 'Remove inputs, add inputs, change data types or add more test cases. The current test cases stay live until the change is applied or published.'
                             : 'Choose the name and data type of each input and of the output, and how many test cases there will be.'}
                     </p>
-                    {examplesBlockChanges && (
-                        <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
-                            <Lock size={14} className="mt-0.5 shrink-0" />
-                            {EXAMPLES_IN_USE_MESSAGE}
-                        </p>
-                    )}
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

@@ -341,8 +341,6 @@ export interface LiveTestCasesProps {
   openTestSession: UseOpenTestUploadSessionReturn;
   /** The examples students see (loaded by the edit form). */
   examples: UseCodingExamplesReturn;
-  /** True when the question is used in a chapter or assessment (see CodingExamplesProps). */
-  isInUse: boolean;
 }
 
 // CodingExamples (examples students see, in the create and edit dialogs)
@@ -352,12 +350,6 @@ export interface CodingExamplesProps {
   examples: UseCodingExamplesReturn;
   /** Why the examples cannot be changed right now, or null when they can. */
   lockedReason?: string | null;
-  /**
-   * True when the question is used in a chapter or assessment. Examples are
-   * not versioned yet, so saved ones cannot be edited or deleted then (that
-   * would change or delete students' past results). New ones can be added.
-   */
-  isInUse?: boolean;
 }
 
 // TestSetupEditor (change inputs and types from the edit dialog)
@@ -371,12 +363,6 @@ export interface TestSetupEditorProps {
    * they exist).
    */
   examples: UseCodingExamplesReturn;
-  /**
-   * True when the question is used in a chapter or assessment. Then a change
-   * that would delete its examples is refused (students' results for them
-   * would be deleted too); more test cases with the same inputs still work.
-   */
-  isInUse: boolean;
   onCancel: () => void;
   /** Called after inputs were removed, or a test session was opened for the change. */
   onApplied: () => void;

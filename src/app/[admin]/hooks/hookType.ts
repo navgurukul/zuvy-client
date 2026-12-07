@@ -622,9 +622,9 @@ export interface UseLiveTestCaseEditReturn {
  */
 export interface InlineTestCase {
   /**
-   * The saved row's id. Sent back on every save so the server keeps that row:
-   * a row left out is deleted, and students' results for it are deleted with
-   * it. A new example has no id until the server returns one.
+   * The saved row's id. Sent back on every save so the server keeps (or
+   * updates) that row; a row left out is deleted. A new example has no id
+   * until the server returns one.
    */
   id?: number;
   inputs: Array<{

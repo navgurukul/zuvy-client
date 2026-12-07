@@ -17,10 +17,11 @@ import {
  * request:
  * - Every save sends the whole list. Saved examples keep their id, so the
  *   server keeps (and updates) those rows. New examples have no id and are
- *   added. A saved example left out is deleted, and the server also deletes
- *   students' results for it. So a save only touches what changed.
- * - Examples are not versioned yet (only the hidden test cases are), which is
- *   why the screens lock editing and deleting once a question is in use.
+ *   added. A saved example left out is deleted. So a save only touches what
+ *   changed.
+ * - Students' results are safe either way: each result stores the input and
+ *   expected output it was judged with, and is kept when its example is
+ *   edited or deleted.
  * - The request also needs the question details, so the details as last saved
  *   are sent with it, unchanged. Unsaved edits on the Details tab are not sent.
  * - The server accepts any number of examples (even none) once the question

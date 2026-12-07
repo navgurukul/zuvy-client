@@ -76,7 +76,6 @@ export default function LiveTestCases({
     activeTestSet,
     openTestSession,
     examples,
-    isInUse,
 }: LiveTestCasesProps) {
     // `admin` is the role segment of the URL ([admin] folder), e.g. "admin".
     const { admin: roleSegment, organizationId } = useParams()
@@ -201,7 +200,6 @@ export default function LiveTestCases({
             questionId={questionId}
             activeSet={activeSet}
             examples={examples}
-            isInUse={isInUse}
             onCancel={() => setIsSetupOpen(false)}
             onApplied={handleSetupApplied}
             onOutOfDate={reloadAll}
@@ -507,7 +505,6 @@ export default function LiveTestCases({
                         signature={activeSet.signature}
                         examples={examples}
                         lockedReason={examplesLockedReason}
-                        isInUse={isInUse}
                     />
                 </>
             )}
