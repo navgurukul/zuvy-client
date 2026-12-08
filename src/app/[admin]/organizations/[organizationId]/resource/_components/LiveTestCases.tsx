@@ -666,7 +666,9 @@ export default function LiveTestCases({
                                 </h3>
                                 <p className={TEST_CARD_SUB_CLASS}>
                                     Added one by one on a separate page. Live
-                                    version {activeSet.version}.
+                                    version {activeSet.version}. Click a test
+                                    case to see its values or download it in
+                                    full.
                                 </p>
                             </div>
                         </div>
