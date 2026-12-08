@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation'
 import * as z from 'zod'
 import { useFieldArray, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Lock, Plus, Trash2 } from 'lucide-react'
+import { Lock, Plus, Trash2, Unlock } from 'lucide-react'
 import {
     Form,
     FormControl,
@@ -65,6 +65,11 @@ import {
     withoutExampleIds,
 } from '@/utils/codingQuestion'
 import { TestSetupEditorProps } from './adminResourceComponentType'
+import {
+    TEST_CARD_SUB_CLASS,
+    TEST_FIELD_LABEL_CLASS,
+    TEST_LOCK_BOX_CLASS,
+} from './testCaseStyles'
 
 const setupSchema = z.object({ ...testSetupSchemaShape })
 type SetupValues = z.infer<typeof setupSchema>
@@ -368,7 +373,9 @@ export default function TestSetupEditor({
     return (
         <Form {...form}>
             <div
-                className="space-y-4 rounded-lg border border-border bg-card p-4"
+                // Sits inside the "Inputs and output" card (see LiveTestCases),
+                // so it has no card of its own.
+                className="space-y-4"
                 // This editor sits inside the edit dialog's <form>. Enter in a
                 // box here must not submit that form (Update Question).
                 onKeyDown={(event) => {
@@ -377,33 +384,37 @@ export default function TestSetupEditor({
                     }
                 }}
             >
-                <div className="space-y-1">
-                    <h3 className="text-lg font-semibold text-foreground">
-                        {activeSet ? 'Change inputs and types' : 'Set up test cases'}
-                    </h3>
-                    <p className="text-sm text-muted-foreground">
-                        {activeSet
-                            ? 'Remove inputs, add inputs, change data types or add more test cases. The current test cases stay live until the change is applied or published.'
-                            : 'Choose the name and data type of each input and of the output, and how many test cases there will be.'}
+                {activeSet ? (
+                    <div className={TEST_LOCK_BOX_CLASS}>
+                        <Unlock size={14} aria-hidden="true" className="shrink-0" />
+                        <span>
+                            Editing the inputs and data types. Remove inputs, add
+                            inputs, change data types or add more test cases.
+                            Nothing is changed until you save and confirm, and the
+                            current test cases stay live until then. You can
+                            cancel at any time.
+                        </span>
+                    </div>
+                ) : (
+                    <p className={TEST_CARD_SUB_CLASS}>
+                        Choose the name and data type of each input and of the
+                        output, and how many test cases there will be.
                     </p>
-                </div>
+                )}
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-x-[18px] gap-y-4 sm:grid-cols-2">
                     {inputFields.map((inputField, index) => {
                         // Existing inputs keep their name; it links them to their old values.
                         const isExisting =
                             inputField.from !== null && inputField.from !== undefined
                         return (
-                            <div
-                                key={inputField.id}
-                                className="rounded-md border border-border p-3"
-                            >
-                                <div className="mb-2 flex min-h-8 items-center justify-between">
-                                    <span className="text-sm font-semibold">
+                            <div key={inputField.id}>
+                                <div className={TEST_FIELD_LABEL_CLASS}>
+                                    <span>
                                         Input {index + 1}
                                         {!isExisting && activeSet && (
-                                            <span className="ml-2 text-xs font-normal text-warning">
-                                                New
+                                            <span className="ml-2 rounded-full bg-warning-light px-2 py-px text-[11px] font-normal text-warning-foreground">
+                                                new
                                             </span>
                                         )}
                                     </span>
@@ -412,7 +423,7 @@ export default function TestSetupEditor({
                                             type="button"
                                             variant="ghost"
                                             size="icon"
-                                            className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                            className="h-[30px] w-[30px] rounded-lg text-muted-foreground hover:bg-destructive-light hover:text-destructive"
                                             aria-label={`Remove input ${index + 1}`}
                                             onClick={() => removeInput(index)}
                                             disabled={isBusy}
@@ -482,12 +493,13 @@ export default function TestSetupEditor({
                     })}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3.5">
                     <Button
                         type="button"
+                        variant="outline"
                         onClick={handleAddInput}
                         disabled={inputFields.length >= MAX_TEST_INPUTS || isBusy}
-                        className="border border-input bg-background text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                        className="h-11 rounded-[10px] bg-card px-[18px] font-semibold"
                     >
                         <Plus size={16} className="mr-2" />
                         Add Input
@@ -565,7 +577,15 @@ export default function TestSetupEditor({
                     />
                 </div>
 
-                <div className="flex justify-end gap-2">
+                {/* Like the design: the main button first, then Cancel and a short hint. */}
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                    <Button
+                        type="button"
+                        onClick={form.handleSubmit(handleValid)}
+                        disabled={isBusy}
+                    >
+                        {isBusy ? 'Saving...' : 'Save changes'}
+                    </Button>
                     <Button
                         type="button"
                         variant="outline"
@@ -574,13 +594,10 @@ export default function TestSetupEditor({
                     >
                         Cancel
                     </Button>
-                    <Button
-                        type="button"
-                        onClick={form.handleSubmit(handleValid)}
-                        disabled={isBusy}
-                    >
-                        {isBusy ? 'Applying...' : 'Apply changes'}
-                    </Button>
+                    <span className="text-xs text-muted-foreground">
+                        Nothing is changed until you confirm
+                        {activeSet ? ' and provide the new values' : ''}.
+                    </span>
                 </div>
             </div>
 
@@ -590,7 +607,7 @@ export default function TestSetupEditor({
                     if (!open) setPending(null)
                 }}
             >
-                <AlertDialogContent>
+                <AlertDialogContent className="rounded-2xl">
                     <AlertDialogHeader>
                         <AlertDialogTitle>{pendingText?.title}</AlertDialogTitle>
                         <AlertDialogDescription>

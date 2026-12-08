@@ -80,3 +80,16 @@ export const sha256Hex = async (bytes: Uint8Array): Promise<string | null> => {
 /** Turns Windows (\r\n) and old Mac (\r) line breaks into \n. */
 export const normalizeLineBreaks = (text: string) =>
     text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text
+
+/** Saves text as a file in the browser's downloads (a plain .txt file, for example). */
+export const downloadTextFile = (text: string, fileName: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = fileName
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    // Give the browser a moment to start the download before freeing the file.
+    setTimeout(() => URL.revokeObjectURL(url), 2000)
+}

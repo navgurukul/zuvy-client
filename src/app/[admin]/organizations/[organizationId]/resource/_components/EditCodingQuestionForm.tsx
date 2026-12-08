@@ -45,6 +45,10 @@ import {
 } from './adminResourceComponentType'
 import { Input as PostcssInput } from 'postcss'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+    TEST_TABS_LIST_CLASS,
+    TEST_TABS_TRIGGER_CLASS,
+} from './testCaseStyles'
 import { useEditCodingQuestion } from '@/app/[admin]/hooks/useEditCodingQuestion'
 import { useActiveTestSet } from '@/app/[admin]/hooks/useActiveTestSet'
 import { useOpenTestUploadSession } from '@/app/[admin]/hooks/useOpenTestUploadSession'
@@ -904,25 +908,17 @@ export default function EditCodingQuestionForm() {
                         onValueChange={setActiveTab}
                         className="w-full"
                     >
-                        <TabsList className="grid w-full grid-cols-2 bg-card">
+                        <TabsList className={TEST_TABS_LIST_CLASS}>
                             <TabsTrigger
                               value="details"
-                              className="
-                                bg-card text-foreground
-                                data-[state=active]:bg-primary
-                                data-[state=active]:text-white
-                              "
+                              className={TEST_TABS_TRIGGER_CLASS}
                             >
                               Details
                             </TabsTrigger>
-                        
+
                             <TabsTrigger
                               value="testcases"
-                              className="
-                                bg-card text-foreground
-                                data-[state=active]:bg-primary
-                                data-[state=active]:text-white
-                              "
+                              className={TEST_TABS_TRIGGER_CLASS}
                             >
                               Test Cases
                             </TabsTrigger>

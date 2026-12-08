@@ -27,15 +27,22 @@ import {
     getExampleValues,
     withFieldError,
 } from '@/utils/codingQuestion'
+import { cn } from '@/lib/utils'
 import TestCaseEntryForm from './TestCaseEntryForm'
 import { CodingExamplesProps } from './adminResourceComponentType'
+import {
+    TEST_CARD_CLASS,
+    TEST_CARD_SUB_CLASS,
+    TEST_CARD_TITLE_CLASS,
+    TEST_LOCK_BOX_CLASS,
+} from './testCaseStyles'
 
 /** The example being added ('new'), the position of the one being edited, or null. */
 type EditingTarget = number | 'new' | null
 
 /** Shared look of the small boxes that show an example's values. */
 const VALUE_BOX_CLASS =
-    'max-h-20 overflow-y-auto whitespace-pre-wrap break-all rounded-md bg-muted px-2 py-1 font-mono text-xs text-muted-foreground'
+    'max-h-20 overflow-y-auto whitespace-pre-wrap break-all rounded-[10px] border border-border bg-background px-3 py-2 font-mono text-xs text-foreground'
 
 /**
  * "Examples students see": up to MAX_CODING_EXAMPLES short test cases that
@@ -184,19 +191,16 @@ export default function CodingExamples({
     return (
         <section
             aria-labelledby="coding-examples-title"
-            className="space-y-3 rounded-lg border border-border bg-card p-4 text-left"
+            className={cn(TEST_CARD_CLASS, 'space-y-3 text-left')}
         >
-            <div className="space-y-1">
-                <h3
-                    id="coding-examples-title"
-                    className="text-lg font-semibold text-foreground"
-                >
+            <div>
+                <h3 id="coding-examples-title" className={TEST_CARD_TITLE_CLASS}>
                     Examples students see{' '}
                     <span className="text-sm font-normal text-muted-foreground">
                         (optional)
                     </span>
                 </h3>
-                <p className="text-sm text-muted-foreground">
+                <p className={TEST_CARD_SUB_CLASS}>
                     Short examples shown in full to students under the problem,
                     to explain it. Run and Submit check them too, next to the
                     hidden test cases. Up to {MAX_CODING_EXAMPLES} examples.
@@ -204,18 +208,18 @@ export default function CodingExamples({
             </div>
 
             {lockedReason && (
-                <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
-                    <Lock size={14} className="mt-0.5 shrink-0" />
-                    {lockedReason}
+                <p className={TEST_LOCK_BOX_CLASS}>
+                    <Lock size={14} className="shrink-0" aria-hidden="true" />
+                    <span>{lockedReason}</span>
                 </p>
             )}
 
             {hasMismatch && (
                 <div
                     role="alert"
-                    className="flex items-start gap-3 rounded-md border border-border bg-muted p-3"
+                    className="flex items-start gap-3 rounded-[10px] border border-warning bg-warning-light px-3.5 py-2.5"
                 >
-                    <AlertTriangle size={18} className="mt-0.5 shrink-0 text-warning" />
+                    <AlertTriangle size={18} className="mt-0.5 shrink-0 text-warning-foreground" />
                     <div className="space-y-2 text-sm text-foreground">
                         <p>
                             These examples use different inputs or types from the
@@ -226,7 +230,7 @@ export default function CodingExamples({
                             type="button"
                             size="sm"
                             variant="outline"
-                            className="text-destructive hover:text-destructive"
+                            className="bg-card text-destructive hover:border-destructive hover:bg-destructive-light hover:text-destructive"
                             disabled={isLocked}
                             onClick={() => setIsDeleteAllOpen(true)}
                         >
@@ -243,15 +247,15 @@ export default function CodingExamples({
             )}
 
             {saved.length > 0 && (
-                <ul className="space-y-2" aria-label="Examples students see">
+                <ul className="grid gap-2" aria-label="Examples students see">
                     {saved.map((example, index) => (
                         <li
                             key={index}
-                            className="flex items-start gap-3 rounded-lg border border-border p-3"
+                            className="flex items-start gap-3 rounded-xl bg-card px-4 py-3.5"
                         >
-                            <span className="shrink-0 pt-0.5 text-sm font-semibold text-foreground">
+                            <b className="shrink-0 pt-0.5 text-sm font-semibold text-foreground">
                                 Example {index + 1}
-                            </span>
+                            </b>
                             {/* Values wrap inside small boxes, so the dialog keeps its width. */}
                             <div className="min-w-0 flex-1 space-y-1 text-sm">
                                 <span className="block font-medium text-foreground">
@@ -275,27 +279,31 @@ export default function CodingExamples({
                                     )}
                                 </p>
                             </div>
-                            <div className="flex shrink-0 gap-1">
+                            {/* Edit and Delete with a label, like the saved test case rows. */}
+                            <div className="flex shrink-0 gap-1.5">
                                 <Button
                                     type="button"
-                                    variant="ghost"
-                                    size="icon"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 gap-1.5 px-2.5"
                                     aria-label={`Edit example ${index + 1}`}
                                     disabled={!canChangeSaved}
                                     onClick={() => startEdit(index)}
                                 >
-                                    <Pencil size={16} />
+                                    <Pencil size={14} />
+                                    <span className="hidden sm:inline">Edit</span>
                                 </Button>
                                 <Button
                                     type="button"
-                                    variant="ghost"
-                                    size="icon"
+                                    variant="outline"
+                                    size="sm"
                                     aria-label={`Delete example ${index + 1}`}
-                                    className="text-destructive hover:text-destructive"
+                                    className="h-8 gap-1.5 px-2.5 text-destructive hover:border-destructive hover:bg-destructive-light hover:text-destructive"
                                     disabled={!canChangeSaved}
                                     onClick={() => setExampleToDelete(index)}
                                 >
-                                    <Trash2 size={16} />
+                                    <Trash2 size={14} />
+                                    <span className="hidden sm:inline">Delete</span>
                                 </Button>
                             </div>
                         </li>
@@ -304,9 +312,9 @@ export default function CodingExamples({
             )}
 
             {editing !== null ? (
-                <div className="space-y-4 rounded-md border border-border p-3">
+                <div className="rounded-xl bg-card p-4 sm:p-5">
                     <div className="space-y-1">
-                        <h4 className="font-semibold text-foreground">
+                        <h4 className="text-[17px] font-bold text-foreground">
                             {editing === 'new'
                                 ? 'New example'
                                 : `Edit example ${editing + 1}`}
@@ -327,7 +335,11 @@ export default function CodingExamples({
                         onCheck={checkValue}
                         disabled={isLocked}
                     />
-                    <div className="flex justify-end gap-2">
+                    {/* Like the design: the main button first, then Cancel. */}
+                    <div className="mt-6 flex flex-wrap items-center gap-2.5">
+                        <Button type="button" onClick={handleSave} disabled={isLocked}>
+                            {saving ? 'Saving...' : 'Save example'}
+                        </Button>
                         <Button
                             type="button"
                             variant="outline"
@@ -336,16 +348,14 @@ export default function CodingExamples({
                         >
                             Cancel
                         </Button>
-                        <Button type="button" onClick={handleSave} disabled={isLocked}>
-                            {saving ? 'Saving...' : 'Save example'}
-                        </Button>
                     </div>
                 </div>
             ) : (
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3.5">
                     <Button
                         type="button"
                         variant="outline"
+                        className="h-11 rounded-[10px] bg-card px-[18px] font-semibold"
                         onClick={startAdd}
                         disabled={!canAdd}
                     >
@@ -364,7 +374,7 @@ export default function CodingExamples({
                     if (!open) setExampleToDelete(null)
                 }}
             >
-                <AlertDialogContent>
+                <AlertDialogContent className="rounded-2xl">
                     <AlertDialogHeader>
                         <AlertDialogTitle>
                             Delete example {(exampleToDelete ?? 0) + 1}?
@@ -389,7 +399,7 @@ export default function CodingExamples({
             </AlertDialog>
 
             <AlertDialog open={isDeleteAllOpen} onOpenChange={setIsDeleteAllOpen}>
-                <AlertDialogContent>
+                <AlertDialogContent className="rounded-2xl">
                     <AlertDialogHeader>
                         <AlertDialogTitle>Delete all examples?</AlertDialogTitle>
                         <AlertDialogDescription>

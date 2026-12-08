@@ -11,6 +11,7 @@ import {
 import { normalizeLineBreaks } from '@/utils/common'
 import { getLargeValueNote } from '@/utils/codingQuestion'
 import { TestValueInputProps } from './adminResourceComponentType'
+import { TEST_NOTE_CLASS } from './testCaseStyles'
 
 /**
  * The box for one test case value.
@@ -86,21 +87,23 @@ export default function TestValueInput({
                 className={cn(className, isLarge && 'bg-muted')}
             />
             {isLarge && (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p id={noteId} className="text-xs text-muted-foreground">
-                        {getLargeValueNote(value.length)}
-                    </p>
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => onChange('')}
-                        disabled={disabled}
-                    >
-                        Clear
-                    </Button>
-                </div>
+                <p id={noteId} className={TEST_NOTE_CLASS}>
+                    {getLargeValueNote(value.length)}
+                </p>
             )}
+            {/* Like the design, every box has a Clear button under it. */}
+            <div className="flex flex-wrap items-center gap-2">
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 bg-card px-3 text-[13px]"
+                    onClick={() => onChange('')}
+                    disabled={disabled || value === ''}
+                >
+                    Clear
+                </Button>
+            </div>
         </div>
     )
 }

@@ -25,7 +25,7 @@ export default function TestCaseNavigator({
     disabled,
 }: TestCaseNavigatorProps) {
     return (
-        <nav aria-label="Test cases" className="flex flex-wrap gap-2">
+        <nav aria-label="Test cases" className="flex flex-wrap gap-1.5">
             {Array.from({ length: testCount }, (_, index) => {
                 const testNumber = index + 1
                 const status = getStatus(testNumber)
@@ -50,17 +50,15 @@ export default function TestCaseNavigator({
                                 ? STATUS_LABELS[status]
                                 : 'Save the earlier test cases first'
                         }
+                        // Round chips like the design: green when saved, yellow
+                        // otherwise, and an outline around the one being edited.
                         className={cn(
-                            'inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-sm font-medium transition-colors',
-                            'disabled:cursor-not-allowed disabled:opacity-50',
-                            status === 'saved' &&
-                                'border-success text-success',
-                            status === 'changed' &&
-                                'border-warning text-warning',
-                            status === 'unsaved' &&
-                                'border-border text-muted-foreground',
-                            isCurrent &&
-                                'bg-primary text-primary-foreground border-primary'
+                            'inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-mono text-xs transition-colors',
+                            'disabled:cursor-not-allowed disabled:opacity-45',
+                            status === 'saved'
+                                ? 'bg-primary-light text-primary dark:text-foreground'
+                                : 'bg-warning-light text-warning-foreground',
+                            isCurrent && 'ring-2 ring-primary'
                         )}
                     >
                         {getTestCaseName(testNumber)}

@@ -2,7 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
-import { AlertTriangle, CheckCircle2, Clock, Info } from 'lucide-react'
+import {
+    AlertTriangle,
+    CheckCircle2,
+    Clock,
+    Info,
+    MinusCircle,
+    XCircle,
+} from 'lucide-react'
+import { cn } from '@/lib/utils'
 import MaxWidthWrapper from '@/components/MaxWidthWrapper'
 import { Button } from '@/components/ui/button'
 import {
@@ -15,7 +23,6 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/use-toast'
 import { useOpenTestUploadSession } from '@/app/[admin]/hooks/useOpenTestUploadSession'
@@ -34,6 +41,8 @@ import {
 import TestCaseEntryForm from '../../../_components/TestCaseEntryForm'
 import TestCaseNavigator from '../../../_components/TestCaseNavigator'
 import TestSizeMeters from '../../../_components/TestSizeMeters'
+import TestTypePills from '../../../_components/TestTypePills'
+import { TEST_CARD_CLASS } from '../../../_components/testCaseStyles'
 import {
     LARGE_VALUE_PREVIEW_CHARS,
     TEST_CASES_MESSAGE_TYPES,
@@ -44,10 +53,19 @@ import {
 import { formatBytes } from '@/utils/common'
 import {
     formatTestUploadExpiry,
+    getChangedTypeNotes,
     getTestCaseName,
 } from '@/utils/codingQuestion'
 
-/** A box with an icon and a message, used for the page's notices. */
+/** Background of each kind of notice, like the design's banners. */
+const NOTICE_TONE_CLASSES = {
+    error: 'bg-destructive-light',
+    warning: 'border border-warning bg-warning-light',
+    success: 'bg-primary-light',
+    info: 'bg-card',
+} as const
+
+/** A filled box with an icon and a message, used for the page's notices. */
 function Notice({
     tone,
     children,
@@ -66,7 +84,10 @@ function Notice({
     return (
         <div
             role={tone === 'error' ? 'alert' : 'status'}
-            className="flex items-start gap-3 rounded-md border border-border p-3 text-left text-sm"
+            className={cn(
+                'flex items-start gap-3 rounded-[10px] px-3.5 py-2.5 text-left text-sm',
+                NOTICE_TONE_CLASSES[tone]
+            )}
         >
             <Icon
                 size={18}
@@ -81,6 +102,42 @@ function Notice({
                 }
             />
             <div className="space-y-2 text-foreground">{children}</div>
+        </div>
+    )
+}
+
+/**
+ * The centred end screen of the page, like the design: a big mark (✓ when
+ * done, ✕ when the session ended, – when it was discarded), a heading, some
+ * text and buttons.
+ */
+function EndScreen({
+    mark,
+    title,
+    children,
+    actions,
+}: {
+    mark: 'done' | 'ended' | 'cancelled'
+    title: string
+    children: React.ReactNode
+    actions: React.ReactNode
+}) {
+    return (
+        <div className="flex flex-col items-center gap-3 px-2.5 py-8 text-center">
+            {mark === 'done' && (
+                <CheckCircle2 className="h-11 w-11 text-primary" aria-hidden="true" />
+            )}
+            {mark === 'ended' && (
+                <XCircle className="h-11 w-11 text-destructive" aria-hidden="true" />
+            )}
+            {mark === 'cancelled' && (
+                <MinusCircle className="h-11 w-11 text-muted-foreground" aria-hidden="true" />
+            )}
+            <h2 className="text-[17px] font-bold text-foreground">{title}</h2>
+            <div className="max-w-xl space-y-2 text-sm text-muted-foreground">
+                {children}
+            </div>
+            <div className="flex flex-wrap justify-center gap-2.5 pt-1">{actions}</div>
         </div>
     )
 }
@@ -278,29 +335,49 @@ export default function CodingTestCasesPage() {
         window.close()
         // Browsers only let a page close tabs it opened itself.
         window.setTimeout(
-            () => setCloseTabMessage('You can close this tab now.'),
+            () =>
+                setCloseTabMessage(
+                    'Your browser did not close this tab. You can close it yourself now.'
+                ),
             300
         )
     }
 
-    const renderPublished = (result: TestUploadCommitResult) => (
-        <div className="space-y-4 rounded-lg border border-border bg-card p-4 text-left sm:p-6">
-            <Notice tone="success">
-                <p className="font-semibold">Test cases published</p>
-                <p className="text-muted-foreground">
-                    All {result.testCount} test cases are live now (version{' '}
-                    {result.version}). The coding question page refreshes by
-                    itself.
+    /** "Close this tab", plus the message shown if the browser refuses to close it. */
+    const closeTabActions = (label = 'Close this tab') => (
+        <>
+            <Button type="button" onClick={closeTab}>
+                {label}
+            </Button>
+            {closeTabMessage && (
+                <p className="basis-full text-xs text-muted-foreground">
+                    {closeTabMessage}
                 </p>
-            </Notice>
-            <ul className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+            )}
+        </>
+    )
+
+    const renderPublished = (result: TestUploadCommitResult) => (
+        <section className={TEST_CARD_CLASS}>
+            <EndScreen
+                mark="done"
+                title={`All ${result.testCount} test cases published`}
+                actions={closeTabActions('Close')}
+            >
+                <p>
+                    You now have {result.testCount} test cases in total, live
+                    now (version {result.version}).
+                </p>
+                <p className="text-xs">
+                    The session has ended. You can close this tab and go back to
+                    the coding question, which refreshes by itself.
+                </p>
+            </EndScreen>
+            <ul className="mx-auto grid max-w-3xl grid-cols-2 gap-2 text-left text-sm sm:grid-cols-4">
                 {result.tests.map((test) => (
-                    <li
-                        key={test.name}
-                        className="rounded-md border border-border px-3 py-2"
-                    >
+                    <li key={test.name} className="rounded-xl bg-card px-3 py-2">
                         <span className="font-semibold text-foreground">
-                            {test.name}
+                            Test case {test.name}
                         </span>
                         <span className="block text-xs text-muted-foreground">
                             in {formatBytes(test.inBytes)} · out{' '}
@@ -309,64 +386,57 @@ export default function CodingTestCasesPage() {
                     </li>
                 ))}
             </ul>
-            <div className="flex items-center gap-3">
-                <Button type="button" onClick={closeTab}>
-                    Close this tab
-                </Button>
-                {closeTabMessage && (
-                    <span className="text-sm text-muted-foreground">
-                        {closeTabMessage}
-                    </span>
-                )}
-            </div>
-        </div>
+        </section>
     )
 
     const renderDiscarded = () => (
-        <div className="space-y-4 rounded-lg border border-border bg-card p-4 text-left sm:p-6">
-            <Notice tone="success">
-                <p className="font-semibold">Test session discarded</p>
-                <p className="text-muted-foreground">
+        <section className={TEST_CARD_CLASS}>
+            <EndScreen
+                mark="cancelled"
+                title="Test session discarded"
+                actions={closeTabActions('Close')}
+            >
+                <p>
                     The test cases saved in it were deleted. The live test cases
-                    were not changed.
+                    are as they were.
                 </p>
-            </Notice>
-            <div className="flex items-center gap-3">
-                <Button type="button" onClick={closeTab}>
-                    Close this tab
-                </Button>
-                {closeTabMessage && (
-                    <span className="text-sm text-muted-foreground">
-                        {closeTabMessage}
-                    </span>
-                )}
-            </div>
-        </div>
+            </EndScreen>
+        </section>
     )
 
     const renderEnded = () => (
-        <div className="space-y-3 rounded-lg border border-border bg-card p-4 text-left">
-            <p className="font-semibold text-foreground">
-                {lastSessionRef.current
-                    ? 'This test session has ended'
-                    : 'No open test session'}
-            </p>
-            <p className="text-sm text-muted-foreground">
-                {lastSessionRef.current
-                    ? 'It was published, discarded or replaced somewhere else, or it expired. Nothing from it is live unless it was published.'
-                    : 'This question has no open session. It may have been published, discarded or expired after 24 hours. Start a new one from the coding question.'}
-            </p>
-            {lastSessionRef.current && (
-                <Button
-                    type="button"
-                    variant="outline"
-                    onClick={startNewSession}
-                    disabled={startingSession}
-                >
-                    {startingSession ? 'Starting...' : 'Start a new session'}
-                </Button>
-            )}
-        </div>
+        <section className={TEST_CARD_CLASS}>
+            <EndScreen
+                mark="ended"
+                title={
+                    lastSessionRef.current
+                        ? 'This test session has ended'
+                        : 'No open test session'
+                }
+                actions={
+                    <>
+                        {lastSessionRef.current && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                className="bg-card"
+                                onClick={startNewSession}
+                                disabled={startingSession}
+                            >
+                                {startingSession ? 'Starting...' : 'Start a new session'}
+                            </Button>
+                        )}
+                        {closeTabActions()}
+                    </>
+                }
+            >
+                <p>
+                    {lastSessionRef.current
+                        ? 'It was published, discarded or replaced somewhere else, or it expired. Nothing from it is live unless it was published.'
+                        : 'This question has no open session. It may have been published, discarded or expired after 24 hours. Start a new one from the coding question.'}
+                </p>
+            </EndScreen>
+        </section>
     )
 
     const renderSession = (openSession: TestUploadSession) => {
@@ -388,7 +458,15 @@ export default function CodingTestCasesPage() {
                 .every((testNumber) => entry.getStatus(testNumber) === 'saved')
 
         return (
-            <div className="space-y-6 rounded-lg border border-border bg-card p-4 text-left sm:p-6">
+            <section className={cn(TEST_CARD_CLASS, 'space-y-4 text-left')}>
+                {/* Like the design, the three size meters stay at the top while scrolling
+                    (below the fixed navigation bar). */}
+                {currentTest !== null && !entry.loadingTest && (
+                    <div className="sticky top-16 z-10 -mx-5 -mt-5 rounded-t-2xl border-b border-border bg-muted-light px-5 pb-2.5 pt-3 sm:-mx-6 sm:-mt-6 sm:px-6">
+                        <TestSizeMeters sizes={entry.sizes} />
+                    </div>
+                )}
+
                 {isExpired ? (
                     <Notice tone="error">
                         <p>
@@ -431,20 +509,33 @@ export default function CodingTestCasesPage() {
                     </Notice>
                 )}
 
-                <div className="space-y-2">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <h2 className="text-xl font-semibold text-foreground">
+                <div>
+                    <div className="flex flex-wrap items-baseline justify-between gap-2.5">
+                        <h2 className="text-[17px] font-bold text-foreground">
                             {currentTest === null
                                 ? 'All test cases are saved'
                                 : `Test case ${getTestCaseName(currentTest)} of ${openSession.testCount}`}
                         </h2>
-                        <span className="text-sm text-muted-foreground">
-                            {entry.savedCount} of {openSession.testCount} saved
+                        <span className="text-xs text-muted-foreground">
+                            {entry.savedCount} already saved
                         </span>
                     </div>
-                    <Progress
-                        value={(entry.savedCount / openSession.testCount) * 100}
-                    />
+                    {/* Progress of the session: how many test cases are saved. */}
+                    <div
+                        role="progressbar"
+                        aria-label="Test cases saved"
+                        aria-valuemin={0}
+                        aria-valuemax={openSession.testCount}
+                        aria-valuenow={entry.savedCount}
+                        className="mb-1.5 mt-2.5 h-2 overflow-hidden rounded-full bg-card"
+                    >
+                        <div
+                            className="h-full rounded-full bg-primary transition-all duration-200"
+                            style={{
+                                width: `${(entry.savedCount / openSession.testCount) * 100}%`,
+                            }}
+                        />
+                    </div>
                     <p className="text-xs text-muted-foreground">
                         Session open until{' '}
                         {formatTestUploadExpiry(openSession.expiresAt)}.
@@ -476,9 +567,19 @@ export default function CodingTestCasesPage() {
                         or correct it first.
                     </p>
                 ) : (
-                    <>
-                        <TestSizeMeters sizes={entry.sizes} />
-                        <p className="text-sm text-muted-foreground">
+                    <div>
+                        <TestTypePills
+                            inputs={openSession.signature.inputs}
+                            outputType={openSession.signature.output}
+                            // When replacing, a field needing a new value has a new or changed
+                            // type. Test case 1 always exists live, so its notes show the change.
+                            changedNotes={
+                                prefill.isReplacement
+                                    ? getChangedTypeNotes(prefill.getFieldNotes(1))
+                                    : undefined
+                            }
+                        />
+                        <p className="text-xs text-muted-foreground">
                             Enter one value per box. Simple values go on one
                             line; lists and objects are written as JSON. Long
                             values show only the first{' '}
@@ -499,19 +600,8 @@ export default function CodingTestCasesPage() {
                                     : undefined
                             }
                         />
-                        <div className="flex flex-wrap justify-between gap-2">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => entry.openTest(currentTest - 1)}
-                                disabled={
-                                    currentTest <= 1 ||
-                                    entry.saving ||
-                                    entry.loadingTest
-                                }
-                            >
-                                Previous
-                            </Button>
+                        {/* Like the design: the main button first, then Previous. */}
+                        <div className="mt-6 flex flex-wrap items-center gap-2.5">
                             <Button
                                 type="button"
                                 onClick={entry.saveCurrentTest}
@@ -523,8 +613,21 @@ export default function CodingTestCasesPage() {
                                       ? 'Save'
                                       : 'Save and Proceed'}
                             </Button>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                className="bg-card"
+                                onClick={() => entry.openTest(currentTest - 1)}
+                                disabled={
+                                    currentTest <= 1 ||
+                                    entry.saving ||
+                                    entry.loadingTest
+                                }
+                            >
+                                Previous
+                            </Button>
                         </div>
-                    </>
+                    </div>
                 )}
 
                 {publishError && (
@@ -539,7 +642,7 @@ export default function CodingTestCasesPage() {
                     <Button
                         type="button"
                         variant="outline"
-                        className="mr-auto text-destructive hover:text-destructive"
+                        className="mr-auto bg-card text-destructive hover:border-destructive hover:bg-destructive-light hover:text-destructive"
                         onClick={() => setIsDiscardConfirmOpen(true)}
                         disabled={entry.saving || committing || abandoning}
                     >
@@ -565,12 +668,24 @@ export default function CodingTestCasesPage() {
                     open={isDiscardConfirmOpen}
                     onOpenChange={setIsDiscardConfirmOpen}
                 >
-                    <AlertDialogContent>
+                    <AlertDialogContent className="rounded-2xl">
                         <AlertDialogHeader>
                             <AlertDialogTitle>Discard this test session?</AlertDialogTitle>
-                            <AlertDialogDescription>
-                                The test cases saved in this session will be
-                                deleted. The live test cases are not changed.
+                            <AlertDialogDescription asChild>
+                                <div className="space-y-2.5">
+                                    <p>
+                                        The test cases saved in this session will
+                                        be deleted. The live test cases stay
+                                        exactly as they are.
+                                    </p>
+                                    <p>
+                                        To continue later instead, just close this
+                                        tab. The session stays open until{' '}
+                                        {formatTestUploadExpiry(openSession.expiresAt)}
+                                        , its saved test cases are kept, and you can
+                                        resume it from the coding question.
+                                    </p>
+                                </div>
                             </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
@@ -584,7 +699,7 @@ export default function CodingTestCasesPage() {
                         </AlertDialogFooter>
                     </AlertDialogContent>
                 </AlertDialog>
-            </div>
+            </section>
         )
     }
 
@@ -618,7 +733,7 @@ export default function CodingTestCasesPage() {
     return (
         <MaxWidthWrapper className="py-6">
             <div className="mb-6 space-y-1 text-left">
-                <h1 className="font-heading text-3xl font-bold text-foreground">
+                <h1 className="font-heading text-[26px] font-bold text-foreground">
                     {prefill.isReplacement ? 'Replace test cases' : 'Add test cases'}
                 </h1>
                 <p className="text-sm text-muted-foreground">

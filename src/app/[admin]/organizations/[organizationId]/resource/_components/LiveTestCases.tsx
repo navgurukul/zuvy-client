@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import {
-    AlertTriangle,
+    ChevronRight,
+    Download,
     ExternalLink,
     Loader2,
     Lock,
@@ -11,7 +12,6 @@ import {
     Trash2,
     Unlock,
 } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
     AlertDialog,
@@ -30,46 +30,196 @@ import { useAbandonTestUpload } from '@/app/[admin]/hooks/useAbandonTestUpload'
 import { useLiveTestCaseEdit } from '@/app/[admin]/hooks/useLiveTestCaseEdit'
 import { useTestCasesChannel } from '@/app/[admin]/hooks/useTestCasesChannel'
 import {
+    ActiveTestCase,
+    TestSignature,
     TestUploadApiError,
     TestUploadCommitResult,
 } from '@/app/[admin]/hooks/hookType'
 import {
+    LIVE_TEST_PREVIEW_CHARS,
+    MAX_TEST_CASES,
     MIN_TEST_CASES,
     RENUMBER_HIGHLIGHT_MS,
+    TEST_CASE_SIZE_LIMITS,
     TEST_CASES_MESSAGE_TYPES,
+    TEST_FILE_KINDS,
 } from '@/utils/adminConstants'
 import {
+    buildFullTestCaseText,
     countSavedTestCases,
+    describeRenumbering,
     formatTestUploadExpiry,
+    getFullTestCaseFileName,
     getLiveTestChangeErrorMessage,
     getTestCasesPagePath,
     getTestCasesWindowName,
     isLiveTestsOutOfDate,
+    isPreviewCut,
     reserveTestCasesTab,
     showTestCasesTab,
+    splitInputPreview,
 } from '@/utils/codingQuestion'
-import { formatBytes } from '@/utils/common'
+import { downloadTextFile, formatBytes } from '@/utils/common'
 import CodingExamples from './CodingExamples'
 import LiveTestCaseEditor from './LiveTestCaseEditor'
 import TestSetupEditor from './TestSetupEditor'
+import { SizeMeter } from './TestSizeMeters'
 import { LiveTestCasesProps } from './adminResourceComponentType'
+import {
+    TEST_CARD_CLASS,
+    TEST_CARD_HEAD_CLASS,
+    TEST_CARD_SUB_CLASS,
+    TEST_CARD_TITLE_CLASS,
+    TEST_CODE_CLASS,
+    TEST_ERROR_BANNER_CLASS,
+    TEST_FIELD_LABEL_CLASS,
+    TEST_LOCK_BOX_CLASS,
+    TEST_LOCKED_VALUE_CLASS,
+    TEST_NOTE_CLASS,
+    TEST_PREVIEW_BOX_CLASS,
+    TEST_SECTION_TITLE_CLASS,
+    TEST_SESSION_BANNER_CLASS,
+    TEST_SIZE_CHIP_CLASS,
+} from './testCaseStyles'
 
 /** Rows to highlight after a change: an edited row, or every row that moved up after a delete. */
 type HighlightRange = { from: number; to: number }
 
+/** A small pulsing green dot, shown while a test session is open. */
+function LiveDot() {
+    return (
+        <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-60" />
+            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-success" />
+        </span>
+    )
+}
+
+/** One read-only preview of a saved value, with its label and size. */
+function PreviewBox({
+    label,
+    size,
+    text,
+    isCut,
+}: {
+    label: string
+    size?: number
+    text: string
+    isCut: boolean
+}) {
+    return (
+        <div>
+            <div className="mb-1.5 mt-3 flex items-baseline gap-2.5 text-[13px]">
+                <b className="font-semibold text-foreground">{label}</b>
+                {size !== undefined && (
+                    <span className="text-xs text-muted-foreground">
+                        Size: {formatBytes(size)}
+                    </span>
+                )}
+            </div>
+            <p className={TEST_PREVIEW_BOX_CLASS}>{text}</p>
+            {isCut && (
+                <span className={cn(TEST_NOTE_CLASS, 'mt-1.5')}>
+                    Showing the first {LIVE_TEST_PREVIEW_CHARS} characters. Use
+                    Download full test case to see all of it.
+                </span>
+            )}
+        </div>
+    )
+}
+
+/**
+ * The open part of a saved test case row: a preview of each input and of the
+ * expected output (the first characters the server keeps), and a button to
+ * download the whole test case.
+ */
+function TestCasePreview({
+    test,
+    signature,
+    downloading,
+    onDownload,
+}: {
+    test: ActiveTestCase
+    signature: TestSignature
+    downloading: boolean
+    onDownload: () => void
+}) {
+    const { inputs, output } = signature
+    const inputParts = splitInputPreview(test.in.preview, inputs.length)
+    const isInputCut = isPreviewCut(test.in.preview, test.in.bytes)
+
+    return (
+        <div>
+            {inputParts ? (
+                <>
+                    {/* Sizes are known per file, so several inputs share one size line. */}
+                    {inputs.length > 1 && (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                            All {inputs.length} inputs: {formatBytes(test.in.bytes)}
+                        </p>
+                    )}
+                    {inputParts.map((part, index) => (
+                        <PreviewBox
+                            key={inputs[index].name}
+                            label={`Input ${index + 1} (${inputs[index].type})`}
+                            size={inputs.length === 1 ? test.in.bytes : undefined}
+                            text={part}
+                            isCut={isInputCut && index === inputParts.length - 1}
+                        />
+                    ))}
+                </>
+            ) : (
+                <PreviewBox
+                    label="Inputs (one value per line)"
+                    size={test.in.bytes}
+                    text={test.in.preview}
+                    isCut={isInputCut}
+                />
+            )}
+            <PreviewBox
+                label={`Expected output (${output})`}
+                size={test.out.bytes}
+                text={test.out.preview}
+                isCut={isPreviewCut(test.out.preview, test.out.bytes)}
+            />
+            <div className="mt-3.5">
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-9 gap-2 bg-card"
+                    disabled={downloading}
+                    onClick={onDownload}
+                >
+                    {downloading ? (
+                        <Loader2 size={16} className="animate-spin" />
+                    ) : (
+                        <Download size={16} />
+                    )}
+                    Download full test case
+                </Button>
+            </div>
+        </div>
+    )
+}
+
 /**
  * The Test Cases tab of the edit dialog, for questions whose test cases are
- * uploaded as files ("live test cases").
+ * uploaded as files ("live test cases"). Laid out like the agreed design:
  *
- * - Lists the live test cases with short previews of their values.
+ * - "Inputs and output" card: the saved inputs and output, locked, with
+ *   "Change inputs" (opens TestSetupEditor inside the card).
+ * - "Saved test cases" card: how many are saved and the space used, the open
+ *   session (if any), and the list. Each row opens to show previews and a
+ *   "Download full test case" button.
  * - Edit: opens one test case with its full values. Saving makes the change
  *   live straight away (see useLiveTestCaseEdit).
  * - Delete: asks first, then deletes straight away. The test cases after it
  *   move up one number, so the list is reloaded and the moved rows flash.
  * - While a test session is open (adding test cases), edit and delete are
  *   blocked. The admin can resume that session in its tab, or discard it.
- * - Below the list: the examples students see (see CodingExamples). They
- *   follow the live inputs, so they are locked while those may change.
+ * - Below: the examples students see (see CodingExamples). They follow the
+ *   live inputs, so they are locked while those may change.
  */
 export default function LiveTestCases({
     questionId,
@@ -111,6 +261,10 @@ export default function LiveTestCases({
     const [isSetupOpen, setIsSetupOpen] = useState(false)
     // True when the browser blocked the test-case tab; a plain link is shown.
     const [isTabBlocked, setIsTabBlocked] = useState(false)
+    // Rows opened to show their previews, by test case name.
+    const [openTests, setOpenTests] = useState<Set<string>>(() => new Set())
+    // The test case being downloaded right now.
+    const [downloadingTest, setDownloadingTest] = useState<string | null>(null)
 
     /** Reloads the live test cases and the open session in the background. */
     const reloadAll = useCallback(() => {
@@ -180,6 +334,9 @@ export default function LiveTestCases({
         Boolean(edit.editingTest) ||
         isSetupOpen ||
         examples.saving
+    const blockedTitle = isBlockedBySession
+        ? 'A test session is open. Publish or discard it first.'
+        : undefined
 
     // The examples use the live inputs and types, so they wait while a session
     // or a change could still replace those.
@@ -207,6 +364,40 @@ export default function LiveTestCases({
         />
     )
 
+    const toggleTest = (testName: string) => {
+        setOpenTests((previous) => {
+            const next = new Set(previous)
+            if (next.has(testName)) next.delete(testName)
+            else next.add(testName)
+            return next
+        })
+    }
+
+    /** Reads both files of a test case in full and saves them as one .txt file. */
+    const handleDownload = async (testName: string) => {
+        if (!activeSet || downloadingTest) return
+        setDownloadingTest(testName)
+        const [inFile, outFile] = await Promise.all([
+            readActiveFile(`${testName}.${TEST_FILE_KINDS.INPUT}`),
+            readActiveFile(`${testName}.${TEST_FILE_KINDS.OUTPUT}`),
+        ])
+        setDownloadingTest(null)
+
+        const error = inFile.error ?? outFile.error
+        if (error || inFile.text === undefined || outFile.text === undefined) {
+            toast.error({
+                title: `Could not download test case ${testName}`,
+                description: error?.message ?? 'Please try again.',
+            })
+            if (error && isLiveTestsOutOfDate(error)) reloadAll()
+            return
+        }
+        downloadTextFile(
+            buildFullTestCaseText(testName, activeSet.signature, inFile.text, outFile.text),
+            getFullTestCaseFileName(testName)
+        )
+    }
+
     const confirmDelete = async () => {
         if (!activeSet || !testToDelete) return
         const testName = testToDelete
@@ -226,14 +417,19 @@ export default function LiveTestCases({
         }
 
         // The server renumbered the test cases after it, so load the new list.
+        // Open rows are closed, because their numbers changed.
         await refetchActiveSet({ silent: true })
         setDeletingTest(null)
+        setOpenTests(new Set())
         if (index >= 0 && index < result.testCount) {
             setHighlight({ from: index, to: result.testCount - 1 })
         }
         toast.success({
             title: `Test case ${testName} deleted`,
-            description: `${result.testCount} test cases are live (version ${result.version}).`,
+            description:
+                index < result.testCount
+                    ? `Remaining test cases renumbered. ${result.testCount} test cases are live (version ${result.version}).`
+                    : `${result.testCount} test cases are live (version ${result.version}).`,
         })
     }
 
@@ -278,74 +474,68 @@ export default function LiveTestCases({
     }
 
     // Details of the test case waiting for confirmation, for the dialog text.
-    const deleteIndex =
-        activeSet && testToDelete
-            ? activeSet.tests.findIndex((test) => test.name === testToDelete)
-            : -1
-    const laterTests = activeSet && deleteIndex >= 0 ? activeSet.tests.slice(deleteIndex + 1) : []
+    const testNames = activeSet?.tests.map((test) => test.name) ?? []
+    const deleteIndex = testToDelete ? testNames.indexOf(testToDelete) : -1
+    const renumberText = describeRenumbering(testNames, deleteIndex)
     const isTooFewToDelete = (activeSet?.testCount ?? 0) <= MIN_TEST_CASES
+
+    // The open session, shown as a green banner with a pulsing dot.
+    const sessionBanner = session && (
+        <div role="status" className={cn(TEST_SESSION_BANNER_CLASS, 'mt-4')}>
+            <LiveDot />
+            <span className="min-w-0 flex-1">
+                A test session is open. Test cases are being added in another tab
+                ({countSavedTestCases(session.files, session.testCount)} of{' '}
+                {session.testCount} saved). It stays open until{' '}
+                {formatTestUploadExpiry(session.expiresAt)}. Live test cases
+                cannot be edited or deleted until it is published or discarded.
+            </span>
+            <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" onClick={handleResume}>
+                    Resume in new tab
+                </Button>
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="bg-card text-destructive hover:border-destructive hover:bg-destructive-light hover:text-destructive"
+                    disabled={abandoning}
+                    onClick={() => setIsDiscardConfirmOpen(true)}
+                >
+                    {abandoning ? 'Discarding...' : 'Discard session'}
+                </Button>
+            </div>
+            {isTabBlocked && (
+                <p className="basis-full text-[13px] font-normal">
+                    Your browser blocked the new tab.{' '}
+                    <a
+                        href={testCasesUrl}
+                        target={getTestCasesWindowName(questionId)}
+                        className="inline-flex items-center gap-1 font-medium underline underline-offset-4"
+                    >
+                        Open the test-case page
+                        <ExternalLink size={14} />
+                    </a>
+                </p>
+            )}
+        </div>
+    )
 
     return (
         <div className="space-y-4 text-left">
-            {session && (
-                <div
-                    role="status"
-                    className="flex items-start gap-3 rounded-lg border border-border bg-muted p-3"
-                >
-                    <AlertTriangle size={18} className="mt-0.5 shrink-0 text-warning" />
-                    <div className="space-y-2">
-                        <p className="text-sm text-foreground">
-                            A test session is open for this question:{' '}
-                            {countSavedTestCases(session.files, session.testCount)} of{' '}
-                            {session.testCount} test cases saved. It stays open until{' '}
-                            {formatTestUploadExpiry(session.expiresAt)}.
-                        </p>
-                        <p className="text-sm text-muted-foreground">
-                            Live test cases cannot be edited or deleted until this
-                            session is published or discarded.
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                            <Button type="button" size="sm" onClick={handleResume}>
-                                Resume in test-case tab
-                            </Button>
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="text-destructive hover:text-destructive"
-                                disabled={abandoning}
-                                onClick={() => setIsDiscardConfirmOpen(true)}
-                            >
-                                {abandoning ? 'Discarding...' : 'Discard session'}
-                            </Button>
-                        </div>
-                        {isTabBlocked && (
-                            <p className="text-sm text-muted-foreground">
-                                Your browser blocked the new tab.{' '}
-                                <a
-                                    href={testCasesUrl}
-                                    target={getTestCasesWindowName(questionId)}
-                                    className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
-                                >
-                                    Open the test-case page
-                                    <ExternalLink size={14} />
-                                </a>
-                            </p>
-                        )}
-                    </div>
-                </div>
-            )}
+            <h2 className={TEST_SECTION_TITLE_CLASS}>Test Cases</h2>
 
             {activeSetError && (
                 <div
                     role="alert"
-                    className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/50 p-3 text-sm text-destructive"
+                    className={cn(TEST_ERROR_BANNER_CLASS, 'flex flex-wrap items-center gap-2')}
                 >
                     Could not load the live test cases: {activeSetError.message}
                     <Button
                         type="button"
                         size="sm"
                         variant="outline"
+                        className="bg-card"
                         onClick={() => refetchActiveSet()}
                     >
                         Try again
@@ -353,14 +543,21 @@ export default function LiveTestCases({
                 </div>
             )}
 
+            {/* No live test cases yet: set up the inputs and start a session here. */}
             {!activeSet && !activeSetError && (
-                <>
-                    <p className="text-sm text-muted-foreground">
-                        This question has no live test cases yet.
-                        {session &&
-                            ' They are being added in the open test session above.'}
-                    </p>
-                    {/* With no session open, the admin sets up the inputs and starts one here. */}
+                <section className={TEST_CARD_CLASS} aria-labelledby="test-setup-title">
+                    <div className={TEST_CARD_HEAD_CLASS}>
+                        <div>
+                            <h3 id="test-setup-title" className={TEST_CARD_TITLE_CLASS}>
+                                Inputs and output
+                            </h3>
+                            <p className={TEST_CARD_SUB_CLASS}>
+                                This question has no live test cases yet.
+                                {session &&
+                                    ' They are being added in the open test session below.'}
+                            </p>
+                        </div>
+                    </div>
                     {!session &&
                         (isSetupOpen ? (
                             setupEditor
@@ -369,135 +566,236 @@ export default function LiveTestCases({
                                 Set up test cases
                             </Button>
                         ))}
-                </>
+                    {sessionBanner}
+                </section>
             )}
 
             {activeSet && (
                 <>
-                    <div className="space-y-2">
-                        <div>
-                            <h3 className="text-lg font-semibold text-foreground">
-                                Live test cases
-                            </h3>
-                            <p className="text-sm text-muted-foreground">
-                                {activeSet.testCount} test cases · version{' '}
-                                {activeSet.version} ·{' '}
-                                {formatBytes(activeSet.totalBytes)}
-                            </p>
+                    {/* Inputs and output: locked once test cases exist. */}
+                    <section className={TEST_CARD_CLASS} aria-labelledby="test-setup-title">
+                        <div className={TEST_CARD_HEAD_CLASS}>
+                            <div>
+                                <h3 id="test-setup-title" className={TEST_CARD_TITLE_CLASS}>
+                                    Inputs and output
+                                </h3>
+                                <p className={TEST_CARD_SUB_CLASS}>
+                                    The name and data type of each input and of the
+                                    output. Every test case follows this.
+                                </p>
+                            </div>
                         </div>
-                        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                            <Lock size={14} aria-hidden="true" />
-                            <span>Inputs:</span>
-                            {activeSet.signature.inputs.map((input) => (
-                                <Badge
-                                    key={input.name}
-                                    variant="outline"
-                                    className="font-mono text-xs"
-                                >
-                                    {input.name}: {input.type}
-                                </Badge>
-                            ))}
-                            <span>Output:</span>
-                            <Badge variant="outline" className="font-mono text-xs">
-                                {activeSet.signature.output}
-                            </Badge>
-                            {!isSetupOpen && (
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    className="ml-auto"
-                                    disabled={actionsDisabled}
-                                    onClick={() => setIsSetupOpen(true)}
-                                >
-                                    <Unlock size={14} className="mr-1.5" />
-                                    Change inputs
-                                </Button>
-                            )}
-                        </div>
-                    </div>
 
-                    {isSetupOpen ? (
-                        setupEditor
-                    ) : edit.editingTest ? (
-                        <LiveTestCaseEditor
-                            inputs={activeSet.signature.inputs}
-                            outputType={activeSet.signature.output}
-                            edit={edit}
-                        />
-                    ) : (
-                        <ul className="space-y-2" aria-label="Live test cases">
-                            {activeSet.tests.map((test, index) => {
-                                const isDeleting = deletingTest === test.name
-                                const isHighlighted =
-                                    highlight !== null &&
-                                    index >= highlight.from &&
-                                    index <= highlight.to
-                                return (
-                                    <li
-                                        key={test.name}
-                                        className={cn(
-                                            'flex items-start gap-3 rounded-lg border border-border bg-card p-3 transition-all duration-500',
-                                            isDeleting &&
-                                                'scale-[0.98] animate-pulse opacity-40',
-                                            isHighlighted &&
-                                                'border-primary bg-primary/10'
-                                        )}
+                        {isSetupOpen ? (
+                            setupEditor
+                        ) : (
+                            <>
+                                <div className={cn(TEST_LOCK_BOX_CLASS, 'mb-4')}>
+                                    <Lock size={14} aria-hidden="true" className="shrink-0" />
+                                    <span className="min-w-0 flex-1">
+                                        Test cases are already added, so the inputs,
+                                        types and output are locked.
+                                    </span>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-8 bg-card text-foreground"
+                                        disabled={actionsDisabled}
+                                        title={blockedTitle}
+                                        onClick={() => setIsSetupOpen(true)}
                                     >
-                                        <span className="w-8 shrink-0 pt-0.5 font-mono font-semibold text-foreground">
-                                            {test.name}
-                                        </span>
-                                        {/* Long values wrap and scroll up and down inside their own small
-                                            box, so the dialog never gets wider than it is. */}
-                                        <div className="min-w-0 flex-1 space-y-1 text-sm">
-                                            <span className="block font-medium text-foreground">
-                                                Input
-                                            </span>
-                                            <p className="max-h-20 overflow-y-auto whitespace-pre-wrap break-all rounded-md bg-muted px-2 py-1 font-mono text-xs text-muted-foreground">
-                                                {test.in.preview}
-                                            </p>
-                                            <span className="block font-medium text-foreground">
-                                                Output
-                                            </span>
-                                            <p className="max-h-20 overflow-y-auto whitespace-pre-wrap break-all rounded-md bg-muted px-2 py-1 font-mono text-xs text-muted-foreground">
-                                                {test.out.preview}
-                                            </p>
-                                            <p className="text-xs text-muted-foreground">
-                                                {formatBytes(test.in.bytes + test.out.bytes)}
-                                            </p>
+                                        <Unlock size={14} className="mr-1.5" />
+                                        Change inputs
+                                    </Button>
+                                </div>
+
+                                <div className="grid grid-cols-1 gap-x-[18px] gap-y-4 sm:grid-cols-2 md:grid-cols-3">
+                                    {activeSet.signature.inputs.map((input, index) => (
+                                        <div key={input.name}>
+                                            <div className={TEST_FIELD_LABEL_CLASS}>
+                                                <span>
+                                                    Input {index + 1}
+                                                    <span className="ml-1.5 font-mono text-xs font-normal text-muted-foreground">
+                                                        {input.name}
+                                                    </span>
+                                                </span>
+                                            </div>
+                                            <div className={TEST_LOCKED_VALUE_CLASS}>
+                                                {input.type}
+                                            </div>
                                         </div>
-                                        <div className="flex shrink-0 gap-1">
-                                            <Button
-                                                type="button"
-                                                variant="ghost"
-                                                size="icon"
-                                                aria-label={`Edit test case ${test.name}`}
-                                                disabled={actionsDisabled}
-                                                onClick={() => edit.startEdit(test.name)}
-                                            >
-                                                <Pencil size={16} />
-                                            </Button>
-                                            <Button
-                                                type="button"
-                                                variant="ghost"
-                                                size="icon"
-                                                aria-label={`Delete test case ${test.name}`}
-                                                className="text-destructive hover:text-destructive"
-                                                disabled={actionsDisabled}
-                                                onClick={() => setTestToDelete(test.name)}
-                                            >
-                                                {isDeleting ? (
-                                                    <Loader2 size={16} className="animate-spin" />
-                                                ) : (
-                                                    <Trash2 size={16} />
-                                                )}
-                                            </Button>
+                                    ))}
+                                </div>
+                                <p className="mt-4 text-xs text-muted-foreground">
+                                    {activeSet.signature.inputs.length} input
+                                    {activeSet.signature.inputs.length === 1 ? '' : 's'}
+                                </p>
+
+                                <div className="my-5 h-px bg-border" />
+
+                                <div className="grid grid-cols-1 items-start gap-[18px] sm:grid-cols-2">
+                                    <div>
+                                        <div className={TEST_FIELD_LABEL_CLASS}>Output type</div>
+                                        <div className={TEST_LOCKED_VALUE_CLASS}>
+                                            {activeSet.signature.output}
                                         </div>
-                                    </li>
-                                )
-                            })}
-                        </ul>
-                    )}
+                                    </div>
+                                    <div>
+                                        <div className={TEST_FIELD_LABEL_CLASS}>
+                                            Number of test cases
+                                        </div>
+                                        <div className={TEST_LOCKED_VALUE_CLASS}>
+                                            {activeSet.testCount}
+                                        </div>
+                                        <p className="mt-1.5 text-xs text-muted-foreground">
+                                            Locked after the first test case is saved.
+                                        </p>
+                                    </div>
+                                </div>
+                            </>
+                        )}
+                    </section>
+
+                    {/* Saved test cases: meters, the open session, and the list. */}
+                    <section className={TEST_CARD_CLASS} aria-labelledby="saved-tests-title">
+                        <div className={TEST_CARD_HEAD_CLASS}>
+                            <div>
+                                <h3 id="saved-tests-title" className={TEST_CARD_TITLE_CLASS}>
+                                    Saved test cases
+                                </h3>
+                                <p className={TEST_CARD_SUB_CLASS}>
+                                    Added one by one on a separate page. Live
+                                    version {activeSet.version}.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 md:gap-7">
+                            <SizeMeter
+                                label="Test cases saved"
+                                used={activeSet.testCount}
+                                limit={MAX_TEST_CASES}
+                                valueText={`${activeSet.testCount} of ${MAX_TEST_CASES} allowed`}
+                                showLevels={false}
+                            />
+                            <SizeMeter
+                                label="Space used by all test cases"
+                                used={activeSet.totalBytes}
+                                limit={TEST_CASE_SIZE_LIMITS.TOTAL_BYTES}
+                            />
+                        </div>
+
+                        {sessionBanner}
+
+                        {edit.editingTest ? (
+                            <div className="mt-5">
+                                <LiveTestCaseEditor
+                                    inputs={activeSet.signature.inputs}
+                                    outputType={activeSet.signature.output}
+                                    edit={edit}
+                                />
+                            </div>
+                        ) : (
+                            <ul className="mt-5 grid gap-2" aria-label="Saved test cases">
+                                {activeSet.tests.map((test, index) => {
+                                    const isOpen = openTests.has(test.name)
+                                    const isDeleting = deletingTest === test.name
+                                    const isHighlighted =
+                                        highlight !== null &&
+                                        index >= highlight.from &&
+                                        index <= highlight.to
+                                    const bodyId = `test-case-${test.name}-body`
+                                    return (
+                                        <li
+                                            key={test.name}
+                                            className={cn(
+                                                'overflow-hidden rounded-xl bg-card transition-all duration-500',
+                                                isDeleting &&
+                                                    'scale-[0.98] animate-pulse opacity-40',
+                                                isHighlighted && 'bg-primary-light'
+                                            )}
+                                        >
+                                            <div className="flex items-stretch">
+                                                {/* The row header opens and closes the previews. */}
+                                                <button
+                                                    type="button"
+                                                    aria-expanded={isOpen}
+                                                    aria-controls={bodyId}
+                                                    onClick={() => toggleTest(test.name)}
+                                                    className="grid min-w-0 flex-1 grid-cols-[20px_auto_1fr] items-center gap-3 px-4 py-3.5 text-left hover:bg-muted/40 sm:grid-cols-[20px_120px_110px_1fr]"
+                                                >
+                                                    <ChevronRight
+                                                        size={16}
+                                                        aria-hidden="true"
+                                                        className={cn(
+                                                            'text-muted-foreground transition-transform duration-150',
+                                                            isOpen && 'rotate-90'
+                                                        )}
+                                                    />
+                                                    <b className="text-sm font-semibold text-foreground">
+                                                        Test case {test.name}
+                                                    </b>
+                                                    <span className={TEST_SIZE_CHIP_CLASS}>
+                                                        Size:{' '}
+                                                        {formatBytes(test.in.bytes + test.out.bytes)}
+                                                    </span>
+                                                    <span className="hidden truncate font-mono text-xs text-muted-foreground sm:block">
+                                                        {test.in.preview}
+                                                    </span>
+                                                </button>
+                                                <div className="flex shrink-0 items-center gap-1.5 pr-3">
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        className="h-8 gap-1.5 px-2.5"
+                                                        aria-label={`Edit test case ${test.name}`}
+                                                        title={blockedTitle}
+                                                        disabled={actionsDisabled}
+                                                        onClick={() => edit.startEdit(test.name)}
+                                                    >
+                                                        <Pencil size={14} />
+                                                        <span className="hidden sm:inline">Edit</span>
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        className="h-8 gap-1.5 px-2.5 text-destructive hover:border-destructive hover:bg-destructive-light hover:text-destructive"
+                                                        aria-label={`Delete test case ${test.name}`}
+                                                        title={blockedTitle}
+                                                        disabled={actionsDisabled}
+                                                        onClick={() => setTestToDelete(test.name)}
+                                                    >
+                                                        {isDeleting ? (
+                                                            <Loader2 size={14} className="animate-spin" />
+                                                        ) : (
+                                                            <Trash2 size={14} />
+                                                        )}
+                                                        <span className="hidden sm:inline">Delete</span>
+                                                    </Button>
+                                                </div>
+                                            </div>
+                                            {isOpen && (
+                                                <div
+                                                    id={bodyId}
+                                                    className="px-4 pb-4 pt-0.5 sm:pl-12 sm:pr-[18px]"
+                                                >
+                                                    <TestCasePreview
+                                                        test={test}
+                                                        signature={activeSet.signature}
+                                                        downloading={downloadingTest === test.name}
+                                                        onDownload={() => handleDownload(test.name)}
+                                                    />
+                                                </div>
+                                            )}
+                                        </li>
+                                    )
+                                })}
+                            </ul>
+                        )}
+                    </section>
 
                     {/* A new key when the inputs or types change, so an open example form starts over. */}
                     <CodingExamples
@@ -516,7 +814,7 @@ export default function LiveTestCases({
                     if (!open) setTestToDelete(null)
                 }}
             >
-                <AlertDialogContent>
+                <AlertDialogContent className="rounded-2xl">
                     {isTooFewToDelete ? (
                         <>
                             <AlertDialogHeader>
@@ -540,11 +838,35 @@ export default function LiveTestCases({
                                 <AlertDialogTitle>
                                     Delete test case {testToDelete}?
                                 </AlertDialogTitle>
-                                <AlertDialogDescription>
-                                    It is removed from the live test cases straight
-                                    away.
-                                    {laterTests.length > 0 &&
-                                        ` The test cases after it (${laterTests[0].name} to ${laterTests[laterTests.length - 1].name}) move up one number, so ${laterTests[0].name} becomes ${testToDelete}.`}
+                                <AlertDialogDescription asChild>
+                                    <div className="space-y-2.5">
+                                        <p>
+                                            This permanently deletes test case{' '}
+                                            {testToDelete} with its{' '}
+                                            <code className={TEST_CODE_CLASS}>
+                                                {testToDelete}.in
+                                            </code>{' '}
+                                            and{' '}
+                                            <code className={TEST_CODE_CLASS}>
+                                                {testToDelete}.out
+                                            </code>{' '}
+                                            files. The data types are not changed,
+                                            and the change is live straight away.
+                                        </p>
+                                        {renumberText ? (
+                                            <p>
+                                                The test cases after it are
+                                                renumbered so the list has no gap:{' '}
+                                                <b className="text-foreground">
+                                                    {renumberText}
+                                                </b>
+                                                .
+                                            </p>
+                                        ) : (
+                                            <p>The other test cases are not changed.</p>
+                                        )}
+                                        <p>This cannot be undone.</p>
+                                    </div>
                                 </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>
@@ -565,7 +887,7 @@ export default function LiveTestCases({
                 open={isDiscardConfirmOpen}
                 onOpenChange={setIsDiscardConfirmOpen}
             >
-                <AlertDialogContent>
+                <AlertDialogContent className="rounded-2xl">
                     <AlertDialogHeader>
                         <AlertDialogTitle>Discard the open test session?</AlertDialogTitle>
                         <AlertDialogDescription>

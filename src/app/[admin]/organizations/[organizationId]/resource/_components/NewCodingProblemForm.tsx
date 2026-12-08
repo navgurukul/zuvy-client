@@ -27,7 +27,19 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Loader2, Lock, Plus, Trash2 } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { NewCodingProblemFormProps } from './adminResourceComponentType'
+import {
+    TEST_CARD_CLASS,
+    TEST_CARD_HEAD_CLASS,
+    TEST_CARD_SUB_CLASS,
+    TEST_CARD_TITLE_CLASS,
+    TEST_FIELD_LABEL_CLASS,
+    TEST_LOCK_BOX_CLASS,
+    TEST_SECTION_TITLE_CLASS,
+    TEST_TABS_LIST_CLASS,
+    TEST_TABS_TRIGGER_CLASS,
+} from './testCaseStyles'
 import CodingExamples from './CodingExamples'
 import TestUploadLauncher from './TestUploadLauncher'
 import { useActiveTestSet } from '@/app/[admin]/hooks/useActiveTestSet'
@@ -253,25 +265,17 @@ export default function NewCodingProblemForm({
                         onValueChange={setActiveTab}
                         className="w-full"
                     >
-                        <TabsList className="grid w-full grid-cols-2 bg-card">
+                        <TabsList className={TEST_TABS_LIST_CLASS}>
                             <TabsTrigger
                                 value="details"
-                                className="
-        bg-card text-foreground
-        data-[state=active]:bg-primary
-        data-[state=active]:text-white
-      "
+                                className={TEST_TABS_TRIGGER_CLASS}
                             >
                                 Details
                             </TabsTrigger>
 
                             <TabsTrigger
                                 value="testcases"
-                                className="
-        bg-card text-foreground
-        data-[state=active]:bg-primary
-        data-[state=active]:text-white
-      "
+                                className={TEST_TABS_TRIGGER_CLASS}
                             >
                                 Test Cases
                             </TabsTrigger>
@@ -457,19 +461,18 @@ export default function NewCodingProblemForm({
                             value="testcases"
                             className="space-y-4 mt-6 mb-12 text-left"
                         >
+                            <h2 className={TEST_SECTION_TITLE_CLASS}>Test Cases</h2>
                             {!savedQuestion && (
-                                <div
-                                    role="status"
-                                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted p-3"
-                                >
-                                    <p className="flex items-center gap-2 text-sm text-foreground">
-                                        <Lock size={16} className="shrink-0 text-muted-foreground" />
+                                <div role="status" className={TEST_LOCK_BOX_CLASS}>
+                                    <Lock size={14} className="shrink-0" aria-hidden="true" />
+                                    <span className="min-w-0 flex-1">
                                         Save the details first. The question must exist before test cases can be added.
-                                    </p>
+                                    </span>
                                     <Button
                                         type="button"
                                         size="sm"
                                         variant="outline"
+                                        className="h-8 bg-card text-foreground"
                                         onClick={() => setActiveTab('details')}
                                     >
                                         Go to Details
@@ -478,31 +481,38 @@ export default function NewCodingProblemForm({
                             )}
                             <fieldset
                                 disabled={isSetupLocked}
-                                className="min-w-0 rounded-lg border border-border bg-card p-4"
+                                className={cn('min-w-0', TEST_CARD_CLASS)}
                             >
-                                <h3 className="text-lg font-semibold text-foreground">
-                                    Inputs and output
-                                </h3>
-                                <p className="text-sm text-muted-foreground mb-4">
-                                    Choose the name and data type of each input and the data type of the output. Every test case follows this.
-                                </p>
+                                <div className={TEST_CARD_HEAD_CLASS}>
+                                    <div>
+                                        <h3 className={TEST_CARD_TITLE_CLASS}>
+                                            Inputs and output
+                                        </h3>
+                                        <p className={TEST_CARD_SUB_CLASS}>
+                                            Choose the name and data type of each input and the data type of the output. Every test case follows this.
+                                        </p>
+                                    </div>
+                                </div>
+                                {isSessionStarted && (
+                                    <div className={cn(TEST_LOCK_BOX_CLASS, 'mb-4')}>
+                                        <Lock size={14} className="shrink-0" aria-hidden="true" />
+                                        <span>
+                                            Test cases are being added, so the inputs, types and output are locked.
+                                        </span>
+                                    </div>
+                                )}
 
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div className="grid grid-cols-1 gap-x-[18px] gap-y-4 sm:grid-cols-2">
                                     {inputFields.map((inputField, index) => (
-                                        <div
-                                            key={inputField.id}
-                                            className="rounded-md border border-border p-3"
-                                        >
-                                            <div className="flex items-center justify-between min-h-8 mb-2">
-                                                <span className="text-sm font-semibold">
-                                                    Input {index + 1}
-                                                </span>
+                                        <div key={inputField.id}>
+                                            <div className={TEST_FIELD_LABEL_CLASS}>
+                                                <span>Input {index + 1}</span>
                                                 {inputFields.length > MIN_TEST_INPUTS && !isSetupLocked && (
                                                     <Button
                                                         type="button"
                                                         variant="ghost"
                                                         size="icon"
-                                                        className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                                        className="h-[30px] w-[30px] rounded-lg text-muted-foreground hover:bg-destructive-light hover:text-destructive"
                                                         aria-label={`Remove input ${index + 1}`}
                                                         onClick={() => removeInput(index)}
                                                     >
@@ -566,13 +576,14 @@ export default function NewCodingProblemForm({
                                     ))}
                                 </div>
 
-                                <div className="flex items-center gap-3 mt-4">
+                                <div className="mt-[18px] flex items-center gap-3.5">
                                     {!isSetupLocked && (
                                         <Button
                                             type="button"
+                                            variant="outline"
                                             onClick={handleAddInput}
                                             disabled={inputFields.length >= MAX_TEST_INPUTS}
-                                            className="text-muted-foreground border border-input bg-background hover:bg-accent hover:text-accent-foreground"
+                                            className="h-11 rounded-[10px] bg-card px-[18px] font-semibold"
                                         >
                                             <Plus size={16} className="mr-2" />
                                             Add Input
@@ -583,9 +594,9 @@ export default function NewCodingProblemForm({
                                     </span>
                                 </div>
 
-                                <Separator className="my-5" />
+                                <Separator className="mb-5 mt-[22px]" />
 
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                                <div className="grid grid-cols-1 items-start gap-[18px] sm:grid-cols-2">
                                     <FormField
                                         control={form.control}
                                         name="outputType"
@@ -637,7 +648,9 @@ export default function NewCodingProblemForm({
                                                 </FormControl>
                                                 <FormMessage />
                                                 <p className="text-xs text-muted-foreground">
-                                                    Between {MIN_TEST_CASES} and {MAX_TEST_CASES}.
+                                                    {isSessionStarted
+                                                        ? 'Locked once test cases are being added.'
+                                                        : `Between ${MIN_TEST_CASES} and ${MAX_TEST_CASES}.`}
                                                 </p>
                                             </FormItem>
                                         )}

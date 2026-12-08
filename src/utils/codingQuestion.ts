@@ -24,6 +24,7 @@ import type {
     CodingTestPlan,
     InlineTestCase,
     TestCaseSizes,
+    TestFieldNote,
     TestSetupChange,
     TestSetupInput,
     TestSignature,
@@ -379,12 +380,30 @@ export const getTestFileName = (
 const isTextDataType = (type: string) => type === 'str' || type === 'char'
 
 /**
- * The text saved for one value. Strings and characters are kept as typed (only
- * Windows line endings are changed to "\n"). Other values are trimmed, and
- * booleans are lower-cased.
+ * A JSON value written the way the server saves it: on one line, with no
+ * spaces or line breaks (the server does `JSON.stringify(JSON.parse(value))`).
+ * Text that is not valid JSON is left as it is, so the server can still say
+ * where the mistake is.
+ */
+const toCompactJson = (text: string) => {
+    try {
+        return JSON.stringify(JSON.parse(text))
+    } catch {
+        return text
+    }
+}
+
+/**
+ * The text saved for one value, exactly as the server will store it, so the
+ * size meters show the saved size. Strings and characters are kept as typed
+ * (only Windows line endings are changed to "\n"). Lists and objects are
+ * written compactly, like the server does (a pasted, indented value can shrink
+ * a lot; its data is the same). Other values are trimmed, and booleans are
+ * lower-cased.
  */
 export const toTestFileValue = (type: string, value: string) => {
     if (isTextDataType(type)) return normalizeLineBreaks(value)
+    if (isJsonDataType(type)) return toCompactJson(value.trim())
     return type === 'bool' ? value.trim().toLowerCase() : value.trim()
 }
 
@@ -487,8 +506,21 @@ export const getTestValueError = (
     }
 
     const text = type === 'char' ? value : value.trim()
-    if (text.includes('\n')) return 'Must be on one line.'
+    // The type is checked first, so the message says what is wrong with the
+    // value (for example a pasted list in an int field), not only "one line".
+    const typeError = getSimpleValueError(type, text)
+    if (typeError) {
+        // A list or object pasted into a simple type: say which type this
+        // field has, and how to allow lists or objects.
+        return /^[[{]/.test(text)
+            ? `${typeError} This field's type is ${type}, so a list or object cannot go here. To use one, change the data types (Change inputs).`
+            : typeError
+    }
+    return text.includes('\n') ? 'Must be on one line.' : null
+}
 
+/** Checks a one-line value of a simple type (numbers, true/false, one character). */
+const getSimpleValueError = (type: string, text: string): string | null => {
     const range = INTEGER_TYPE_RANGES[type]
     if (range) {
         return isIntegerInRange(text, range)
@@ -567,7 +599,10 @@ export const getLiveValueError = (
 
 // ---- Test case sizes (UTF-8 bytes) ----
 
-/** Size of one value as it is saved (see toTestFileValue). */
+/**
+ * Size of one value as the server saves it (see toTestFileValue): lists and
+ * objects are counted without spaces, so the size does not drop after saving.
+ */
 export const getTestValueBytes = (type: string, value: string) =>
     getUtf8ByteLength(toTestFileValue(type, value))
 
@@ -616,6 +651,84 @@ export const getTestCaseSizeError = ({
 /** Shown under a value too long to show in full (see LARGE_VALUE_PREVIEW_CHARS). */
 export const getLargeValueNote = (characters: number) =>
     `Long value (${characters.toLocaleString()} characters). Showing the first ${LARGE_VALUE_PREVIEW_CHARS.toLocaleString()}. The full value is kept and saved. Clear it to enter a different value.`
+
+/**
+ * Notes for the type tags on the test-case page when new test cases replace
+ * the live ones: a field that needs a new value has a new or changed type.
+ * Returns the note by field index (inputs first, then the output).
+ */
+export const getChangedTypeNotes = (notes: ReadonlyArray<TestFieldNote>) =>
+    notes.reduce<Record<number, string>>((changed, note, index) => {
+        if (note === 'new') changed[index] = '(new or changed)'
+        return changed
+    }, {})
+
+// ---- Live test case rows (previews and download) ----
+
+/** True when the server cut a file preview short (it then ends with "…"). */
+export const isPreviewCut = (preview: string, bytes: number) =>
+    getUtf8ByteLength(preview) !== bytes && preview.endsWith('…')
+
+/**
+ * Splits the preview of an `.in` file into one preview per input (the file has
+ * one line per input). Returns null when the preview was cut short before the
+ * last input, so the inputs cannot be told apart; the page then shows the
+ * preview as one box. (When it is cut inside the last input, only that last
+ * preview is short.)
+ */
+export const splitInputPreview = (
+    preview: string,
+    inputCount: number
+): string[] | null => {
+    const lines = preview.split('\n')
+    return lines.length === inputCount ? lines : null
+}
+
+/**
+ * Says how the test cases after a deleted one are renumbered, e.g.
+ * "04 → 03, 05 → 04", or "05 to 20 become 04 to 19" when more than three move.
+ * Empty when it is the last one. `testNames` are the names in order.
+ */
+export const describeRenumbering = (
+    testNames: ReadonlyArray<string>,
+    deletedIndex: number
+) => {
+    const moved = testNames.slice(deletedIndex + 1)
+    if (deletedIndex < 0 || moved.length === 0) return ''
+    // Each moved test case takes the name of the one before it.
+    const newNameOf = (offset: number) => testNames[deletedIndex + offset]
+    if (moved.length <= 3) {
+        return moved.map((name, offset) => `${name} → ${newNameOf(offset)}`).join(', ')
+    }
+    return `${moved[0]} to ${moved[moved.length - 1]} become ${newNameOf(0)} to ${newNameOf(moved.length - 1)}`
+}
+
+/** File name for the "Download full test case" button, e.g. "testcase03-full.txt". */
+export const getFullTestCaseFileName = (testName: string) =>
+    `testcase${testName}-full.txt`
+
+/**
+ * The text of the "Download full test case" file: a short header (the inputs
+ * in order and the output type), then the whole input file and the whole
+ * expected output, as saved.
+ */
+export const buildFullTestCaseText = (
+    testName: string,
+    signature: TestSignature,
+    inputText: string,
+    outputText: string
+) => {
+    const inputs = signature.inputs
+        .map((input, index) => `Input ${index + 1} (${input.name}): ${input.type}`)
+        .join(', ')
+    return (
+        `Test case ${testName}\n` +
+        `Inputs (in order): ${inputs}\n` +
+        `Output type: ${signature.output}\n\n` +
+        `=== INPUT (one value per line) ===\n${inputText}\n\n` +
+        `=== EXPECTED OUTPUT ===\n${outputText}\n`
+    )
+}
 
 /** True when two lists of test case values are exactly the same. */
 export const areSameTestValues = (

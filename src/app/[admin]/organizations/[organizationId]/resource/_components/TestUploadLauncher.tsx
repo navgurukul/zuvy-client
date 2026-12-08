@@ -31,7 +31,15 @@ import {
     reserveTestCasesTab,
     showTestCasesTab,
 } from '@/utils/codingQuestion'
+import { cn } from '@/lib/utils'
 import { TestUploadLauncherProps } from './adminResourceComponentType'
+import {
+    TEST_CARD_CLASS,
+    TEST_CARD_HEAD_CLASS,
+    TEST_CARD_SUB_CLASS,
+    TEST_CARD_TITLE_CLASS,
+    TEST_SESSION_BANNER_CLASS,
+} from './testCaseStyles'
 
 /**
  * Shown on the create dialog's Test Cases tab once the question details are
@@ -154,36 +162,47 @@ export default function TestUploadLauncher({
     }
 
     return (
-        <div
-            role="status"
-            className="space-y-3 rounded-lg border border-border bg-card p-4"
-        >
-            <div className="flex items-start gap-3">
-                <CheckCircle2
-                    size={20}
-                    className="mt-0.5 shrink-0 text-primary"
-                />
+        // The "Saved test cases" card of the design, for a question just created.
+        <section role="status" className={TEST_CARD_CLASS}>
+            <div className={TEST_CARD_HEAD_CLASS}>
                 <div>
-                    <p className="font-semibold text-foreground">
-                        Question saved
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                        {isPublished
-                            ? 'Its test cases are published and live. You can add examples for students below, or close this dialog.'
-                            : session && isTabClosed
-                              ? `The test-case tab was closed. Saved test cases are kept until ${formatTestUploadExpiry(session.expiresAt)}. Open the tab again to continue.`
-                              : session
-                                ? `Add the ${session.testCount} test cases in the test-case tab. Nothing goes live until you publish them there. The session stays open until ${formatTestUploadExpiry(session.expiresAt)}.`
-                                : 'Check the setup above, then add its test cases one at a time. They open in a new tab. The setup is locked once you start.'}
+                    <h3 className={cn(TEST_CARD_TITLE_CLASS, 'flex items-center gap-2')}>
+                        <CheckCircle2 size={18} className="shrink-0 text-primary" aria-hidden="true" />
+                        Saved test cases
+                    </h3>
+                    <p className={TEST_CARD_SUB_CLASS}>
+                        Question saved. Test cases are added one by one on a
+                        separate page.
                     </p>
                 </div>
             </div>
 
+            {/* What happens next, or the open session (green banner with a pulsing dot). */}
+            {session && !isPublished ? (
+                <div className={TEST_SESSION_BANNER_CLASS}>
+                    <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-60" />
+                        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-success" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                        {isTabClosed
+                            ? `The test-case tab was closed. Saved test cases are kept until ${formatTestUploadExpiry(session.expiresAt)}. Open the tab again to continue.`
+                            : `A test session is open. Add the ${session.testCount} test cases in the test-case tab. Nothing goes live until you publish them there. The session stays open until ${formatTestUploadExpiry(session.expiresAt)}.`}
+                    </span>
+                </div>
+            ) : (
+                <p className="text-sm text-muted-foreground">
+                    {isPublished
+                        ? 'Its test cases are published and live. You can add examples for students below, or close this dialog.'
+                        : 'Check the setup above, then add its test cases one at a time. The setup is locked once you start.'}
+                </p>
+            )}
+
             {existingSession && (
-                <div className="flex items-start gap-3 rounded-md border border-border bg-muted p-3">
+                <div className="mt-3 flex items-start gap-3 rounded-[10px] border border-warning bg-warning-light px-3.5 py-2.5">
                     <AlertTriangle
                         size={18}
-                        className="mt-0.5 shrink-0 text-warning"
+                        className="mt-0.5 shrink-0 text-warning-foreground"
                     />
                     <div className="space-y-2">
                         <p className="text-sm text-foreground">
@@ -201,7 +220,7 @@ export default function TestUploadLauncher({
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                className="text-destructive hover:text-destructive"
+                                className="bg-card text-destructive hover:border-destructive hover:bg-destructive-light hover:text-destructive"
                                 onClick={() => setIsReplaceConfirmOpen(true)}
                                 disabled={loading}
                             >
@@ -213,7 +232,7 @@ export default function TestUploadLauncher({
             )}
 
             {isTabBlocked && (
-                <p className="text-sm text-muted-foreground">
+                <p className="mt-3 text-sm text-muted-foreground">
                     Your browser blocked the new tab.{' '}
                     <a
                         href={testCasesUrl}
@@ -226,13 +245,12 @@ export default function TestUploadLauncher({
                 </p>
             )}
 
-            <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={onClose}>
-                    Close
-                </Button>
+            {/* Like the design: the main button first (on the left), then Close. */}
+            <div className="mt-[18px] flex flex-wrap items-center gap-2.5">
                 {!existingSession && !isPublished && (
                     <Button
                         type="button"
+                        className="h-11 rounded-[10px] px-[18px] font-semibold"
                         disabled={loading}
                         onClick={() =>
                             session ? handleResume() : startSession(false)
@@ -245,13 +263,26 @@ export default function TestUploadLauncher({
                               : 'Add Test Cases'}
                     </Button>
                 )}
+                <Button
+                    type="button"
+                    variant="outline"
+                    className="h-11 rounded-[10px] bg-card px-[18px]"
+                    onClick={onClose}
+                >
+                    Close
+                </Button>
             </div>
+            {!session && !existingSession && !isPublished && (
+                <span className="mt-2.5 block text-xs text-muted-foreground">
+                    Opens a new tab where you add one test case at a time.
+                </span>
+            )}
 
             <AlertDialog
                 open={isReplaceConfirmOpen}
                 onOpenChange={setIsReplaceConfirmOpen}
             >
-                <AlertDialogContent>
+                <AlertDialogContent className="rounded-2xl">
                     <AlertDialogHeader>
                         <AlertDialogTitle>
                             Discard the open test session?
@@ -274,6 +305,6 @@ export default function TestUploadLauncher({
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
-        </div>
+        </section>
     )
 }

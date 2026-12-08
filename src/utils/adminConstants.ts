@@ -72,6 +72,13 @@ export const SIZE_METER_WARNING_RATIO = 0.8
  */
 export const LARGE_VALUE_PREVIEW_CHARS = 1000
 
+/**
+ * The server keeps the first this many characters of each saved file as its
+ * preview, which the saved test cases list shows. The full file is read when
+ * the admin downloads or edits the test case.
+ */
+export const LIVE_TEST_PREVIEW_CHARS = 200
+
 /** A value is checked against its type this long after the admin stops typing (ms). */
 export const TEST_VALUE_CHECK_DELAY_MS = 600
 
@@ -174,8 +181,8 @@ export const TEST_UPLOAD_START_FROM = {
  * or types (wording from frontend_how.md).
  */
 export const TEST_FIELD_NOTE_LABELS = {
-    PREFILLED: 'Unchanged type – old values prefilled',
-    NEW: 'New or changed type – enter a new value',
+    PREFILLED: 'unchanged type - old values prefilled',
+    NEW: 'new value needed',
 } as const
 
 /** How long the renumbered rows stay highlighted after a test case is deleted. */
