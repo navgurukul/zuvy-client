@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from '@/components/ui/use-toast';
 import { useGetModuleEligibilityEval } from '@/hooks/adaptiveAssessmentEval/useGetModuleEligibilityEval';
-import { useGetModuleAssessmentsEval } from '@/hooks/adaptiveAssessmentEval/useGetModuleAssessmentsEval';
-import { useGetAdaptiveAssessmentEval } from '@/hooks/adaptiveAssessmentEval/useGetAdaptiveAssessmentEval';
 import { useCreateAdaptiveAssessmentEval } from '@/hooks/adaptiveAssessmentEval/useCreateAdaptiveAssessmentEval';
 import { useUpdateAssessmentDetailsEval } from '@/hooks/adaptiveAssessmentEval/useUpdateAssessmentDetailsEval';
 import {
@@ -12,14 +10,15 @@ import {
   UpdateAssessmentDetailsBody,
 } from '@/hooks/adaptiveAssessmentEval/types';
 import { BuilderState } from './types';
+import { errorText, isOrgError } from '@/components/adaptiveAssessment/evalUi';
 
 /** Step 1 rules from the API guide (section 3.3). */
 export const DETAILS_LIMITS = { textMax: 255, perSetMin: 5, perSetMax: 200 } as const;
 
-export type DetailsField = 'name' | 'objective' | 'outcomes' | 'questionsPerForm';
+export type DetailsField = keyof BuilderState;
 export type DetailsFieldErrors = Partial<Record<DetailsField, string>>;
 
-/** Server field name → builder field name, for VALIDATION_FAILED details.fields. */
+/** Server field name → form field name, for VALIDATION_FAILED details.fields. */
 const SERVER_FIELD: Record<string, DetailsField> = {
   title: 'name',
   objective: 'objective',
@@ -32,7 +31,7 @@ export function validateDetails(a: BuilderState): DetailsFieldErrors {
   const text: [DetailsField, string, string][] = [
     ['name', a.name, 'Assessment name'],
     ['objective', a.objective, 'Objective'],
-    ['outcomes', a.outcomes, 'Expected outcomes'],
+    ['outcomes', a.outcomes, 'Expected outcome'],
   ];
   text.forEach(([field, value, label]) => {
     const trimmed = value.trim();
@@ -58,14 +57,8 @@ function changedDetails(a: BuilderState, saved: AdaptiveAssessment): UpdateAsses
   return body;
 }
 
-const ORG_CODES = ['ORG_CONTEXT_REQUIRED', 'ORG_NOT_FOUND', 'ORG_MISMATCH'];
-const ORG_MESSAGE = "We couldn't load this organization's assessment data.";
-const NETWORK_MESSAGE = "Couldn't reach the server. Check your connection and try again.";
-
 /** A message for a refusal that isn't about one field. */
 function formMessage(error: EvalApiError): string {
-  if (!error.code && !error.statusCode) return NETWORK_MESSAGE;
-  if (error.code && ORG_CODES.includes(error.code)) return ORG_MESSAGE;
   switch (error.code) {
     case 'CHAPTER_NOT_IN_MODULE':
       return "This chapter isn't part of this module. Reopen the builder from the module's Adaptive Assessment chapter.";
@@ -73,14 +66,10 @@ function formMessage(error: EvalApiError): string {
       return 'This module no longer exists. Reload the course and try again.';
     case 'MODULE_NOT_ELIGIBLE':
       return "You can't create an adaptive assessment in this module yet.";
-    case 'ASSESSMENT_LIVE_LOCKED':
-      return 'Editing is locked once an assessment goes live.';
-    case 'ASSESSMENT_NOT_FOUND':
-      return 'This assessment was deleted. Your details are still here; continue to create it again.';
     case 'STAFF_ONLY':
-      return "Only admins and instructors can create adaptive assessments.";
+      return 'Only admins and instructors can create adaptive assessments.';
     default:
-      return error.message;
+      return errorText(error);
   }
 }
 
@@ -88,24 +77,23 @@ interface UseDetailsStepEvalArgs {
   moduleId: number;
   chapterId?: number;
   orgId?: number;
-  a: BuilderState;
-  set: (patch: Partial<BuilderState>) => void;
-  /** true while the older /ai-assessment flow owns this chapter: step 1 is then read-only and not saved here */
-  readOnly: boolean;
+  /** The saved assessment, or null for a new one */
+  assessment: AdaptiveAssessment | null;
+  onSaved: (a: AdaptiveAssessment) => void;
+  handleError: (e: EvalApiError) => boolean;
 }
 
 export interface DetailsStepEval {
+  a: BuilderState;
+  setField: (patch: Partial<BuilderState>) => void;
   eligibility: ModuleEligibility | null;
   eligibilityLoading: boolean;
   eligibilityError: string | null;
   retryEligibility: () => Promise<void>;
-  /** The module has nothing graded and no assessment exists yet: show the "can't create" panel */
+  /** The module has nothing graded and this is a new assessment: show the "can't create" panel */
   isBlocked: boolean;
   /** This will be (or is) the module's Baseline */
   isBaseline: boolean;
-  /** The saved draft on the eval server, once created or reopened */
-  assessment: AdaptiveAssessment | null;
-  isHydrating: boolean;
   isLocked: boolean;
   isSaving: boolean;
   fieldErrors: DetailsFieldErrors;
@@ -121,55 +109,35 @@ export function useDetailsStepEval({
   moduleId,
   chapterId,
   orgId,
-  a,
-  set,
-  readOnly,
+  assessment,
+  onSaved,
+  handleError: handleSharedError,
 }: UseDetailsStepEvalArgs): DetailsStepEval {
-  const [assessment, setAssessment] = useState<AdaptiveAssessment | null>(null);
+  const [a, setA] = useState<BuilderState>(() => ({
+    name: assessment?.title ?? '',
+    objective: assessment?.objective ?? '',
+    outcomes: assessment?.expectedOutcomes ?? '',
+    questionsPerForm: assessment?.questionsPerSet ?? 20,
+  }));
   const [showClientErrors, setShowClientErrors] = useState(false);
   const [serverFieldErrors, setServerFieldErrors] = useState<DetailsFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const savingRef = useRef(false);
 
-  // ---- Eligibility (p1, p2) ----
+  // Eligibility only matters before the assessment exists (p1, p2).
   const {
     data: eligibility,
     isLoading: eligibilityLoading,
     error: eligibilityApiError,
     refetch: retryEligibility,
-  } = useGetModuleEligibilityEval(moduleId || null, orgId);
+  } = useGetModuleEligibilityEval(assessment ? null : moduleId || null, orgId);
 
-  // ---- Reopen the newest assessment of this chapter, if there is one ----
-  const { data: moduleList, isLoading: listLoading } = useGetModuleAssessmentsEval(
-    readOnly ? null : moduleId || null,
-    orgId
-  );
-  const newestId = moduleList?.assessments?.[0]?.id ?? null;
-  // A failed reopen (e.g. ASSESSMENT_NOT_FOUND) just starts a new draft.
-  const { data: newest, isLoading: newestLoading } = useGetAdaptiveAssessmentEval(
-    readOnly ? null : newestId,
-    orgId
-  );
+  const setField = useCallback((patch: Partial<BuilderState>) => {
+    setA((prev) => ({ ...prev, ...patch }));
+    setFormError(null);
+  }, []);
 
-  const hydrated = useRef(false);
-  useEffect(() => {
-    if (hydrated.current || readOnly || !newest) return;
-    hydrated.current = true;
-    // The list is per module; only reopen it when it belongs to this chapter.
-    if (chapterId && newest.chapterId !== chapterId) return;
-    setAssessment(newest);
-    set({
-      name: newest.title,
-      objective: newest.objective,
-      outcomes: newest.expectedOutcomes,
-      questionsPerForm: newest.questionsPerSet,
-      status: newest.displayStatus === 'ended' ? 'published' : newest.displayStatus,
-    });
-  }, [newest, chapterId, readOnly, set]);
-
-  const isHydrating = !readOnly && !assessment && (listLoading || (newestId !== null && newestLoading));
-
-  // ---- Errors ----
   // Server field errors describe the values that were sent; drop them once a field changes.
   useEffect(() => {
     setServerFieldErrors({});
@@ -181,25 +149,21 @@ export function useDetailsStepEval({
   );
 
   const eligibilityError = eligibilityApiError
-    ? eligibilityApiError.code && ORG_CODES.includes(eligibilityApiError.code)
-      ? ORG_MESSAGE
-      : eligibilityApiError.code
-        ? eligibilityApiError.message
-        : NETWORK_MESSAGE
+    ? isOrgError(eligibilityApiError)
+      ? "We couldn't load this organization's assessment data."
+      : errorText(eligibilityApiError)
     : null;
 
-  const isBlocked = !readOnly && !assessment && eligibility?.eligible === false;
+  const isBlocked = !assessment && eligibility?.eligible === false;
   const isBaseline = assessment ? assessment.isBaseline : !!eligibility?.wouldBeBaseline;
   const isLocked = !!assessment?.locked;
   const willUnschedule =
-    !!assessment &&
-    assessment.displayStatus === 'scheduled' &&
+    assessment?.displayStatus === 'scheduled' &&
     Number.isFinite(a.questionsPerForm) &&
     a.questionsPerForm !== assessment.questionsPerSet;
 
   const { createAssessment } = useCreateAdaptiveAssessmentEval(orgId);
   const { updateDetails } = useUpdateAssessmentDetailsEval(orgId);
-  const [isSaving, setIsSaving] = useState(false);
 
   const handleError = useCallback(
     (error: EvalApiError) => {
@@ -218,22 +182,14 @@ export function useDetailsStepEval({
         if (unmatched.length || !fields.length) setFormError(unmatched.join(' ') || error.message);
         return;
       }
+      if (handleSharedError(error)) return;
       if (error.code === 'MODULE_NOT_ELIGIBLE') retryEligibility();
-      if (error.code === 'ASSESSMENT_LIVE_LOCKED' && assessment) {
-        setAssessment({ ...assessment, locked: true });
-      }
-      if (error.code === 'ASSESSMENT_NOT_FOUND') {
-        // Deleted elsewhere: forget it, so the next Continue creates a new draft.
-        setAssessment(null);
-        set({ status: 'editing' });
-      }
       setFormError(formMessage(error));
     },
-    [assessment, retryEligibility, set]
+    [handleSharedError, retryEligibility]
   );
 
   const saveDetails = useCallback(async (): Promise<boolean> => {
-    if (readOnly) return true;
     if (savingRef.current) return false;
     if (assessment?.locked) return true; // read-only: nothing to save
 
@@ -268,9 +224,7 @@ export function useDetailsStepEval({
           handleError(error);
           return false;
         }
-        hydrated.current = true; // don't let a late hydration overwrite the new draft
-        setAssessment(data);
-        set({ status: 'draft' });
+        onSaved(data);
         toast({ description: `Draft saved as Assessment #${data.id}.`, variant: 'success', duration: 3200 });
         return true;
       }
@@ -278,39 +232,28 @@ export function useDetailsStepEval({
       const body = changedDetails(a, assessment);
       if (Object.keys(body).length === 0) return true;
 
-      const wasScheduled = assessment.displayStatus === 'scheduled';
       const { data, error } = await updateDetails(assessment.id, body);
       if (error) {
         handleError(error);
         return false;
       }
-      setAssessment(data);
-      if (wasScheduled && data.displayStatus === 'draft') {
-        set({ status: 'draft' });
-        toast({
-          title: 'Moved back to draft',
-          description: 'The question sets no longer match. Build the pool and publish again.',
-          duration: 6000,
-        });
-      } else {
-        toast({ description: 'Details saved.', variant: 'success', duration: 2400 });
-      }
+      onSaved(data);
       return true;
     } finally {
       savingRef.current = false;
       setIsSaving(false);
     }
-  }, [readOnly, assessment, a, isBlocked, chapterId, moduleId, createAssessment, updateDetails, handleError, set]);
+  }, [assessment, a, isBlocked, chapterId, moduleId, createAssessment, updateDetails, handleError, onSaved]);
 
   return {
+    a,
+    setField,
     eligibility,
     eligibilityLoading,
     eligibilityError,
     retryEligibility,
     isBlocked,
     isBaseline,
-    assessment,
-    isHydrating,
     isLocked,
     isSaving,
     fieldErrors,
