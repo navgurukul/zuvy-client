@@ -190,6 +190,7 @@ export interface BootcampSettingsData {
   isChapterLocked: boolean;
   mentorshipEnabled: boolean;
   leaderboardEnabled: boolean;
+  viewMentorship: boolean;
 }
 
 export interface UseBootcampSettingsReturn {
@@ -938,6 +939,8 @@ export interface MentorProfileResponse {
   title: string
   bio: string
   expertise: string[]
+  /** Skills from the fixed skill list (GET /mentors/skills), to pre-select the form */
+  skills?: { id: number; name: string; slug: string }[]
   pastExperiences: string | null
   status: string
   isVerified: boolean
@@ -1030,6 +1033,8 @@ export interface MarkAttendanceResponse {
 export interface SessionMetrics {
   total: string | number
   upcoming: string | number
+  /** Started and not ended yet (happening now) */
+  ongoing?: string | number
   completed: string | number
   cancelled: string | number
   missed: string | number
@@ -1329,6 +1334,8 @@ export interface StudentFeedbackEntry {
   learnerName?: string | null
   rating?: number
   studentRating?: number
+  /** The student's feedback text, as the backend sends it */
+  studentFeedback?: string | null
   feedback?: string | null
   notes?: string | null
   createdAt?: string | null
