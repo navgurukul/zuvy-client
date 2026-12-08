@@ -44,15 +44,17 @@ export default function PerformanceMetrics() {
     sessions: completedSessions,
     loading: completedSessionsLoading,
     error: completedSessionsError,
-  } = useMyMentorSessions(true, "/instructor/mentor-sessions/my", "completed", "desc")
+  } = useMyMentorSessions(true, "/instructor/mentor-sessions/my", "completed", "desc", "start")
 
+  const [feedbackFilter, setFeedbackFilter] = useState<"30days" | "3months" | "all">("all")
+
+  // The period buttons drive both calls; metrics names the periods 30d / 3m
+  const metricsFilter = feedbackFilter === "30days" ? "30d" : feedbackFilter === "3months" ? "3m" : "all"
   const {
     metrics,
     loading: metricsLoading,
     error: metricsError,
-  } = useMentorMetrics(true)
-
-  const [feedbackFilter, setFeedbackFilter] = useState<"30days" | "3months" | "all">("30days")
+  } = useMentorMetrics(true, metricsFilter)
   const {
     feedbacks,
     loading: feedbacksLoading,
@@ -97,7 +99,7 @@ export default function PerformanceMetrics() {
   return isInitialLoading ? (
     <PerformanceSkeleton />
   ) : (
-    <div className="max-w-6xl mx-auto px-6 py-6 space-y-5">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-5">
       <div className="text-left mb-6">
         <h1 className="text-lg font-semibold">Performance Metrics</h1>
         <p className="text-sm text-muted-foreground">
@@ -105,11 +107,11 @@ export default function PerformanceMetrics() {
         </p>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         {[
-          { value: "30days", label: "Last 30 days" },
-          { value: "3months", label: "Last 3 months" },
           { value: "all", label: "All time" },
+          { value: "3months", label: "Last 3 months" },
+          { value: "30days", label: "Last 30 days" },
         ].map((item) => (
           <Button
             key={item.value}
@@ -204,7 +206,7 @@ export default function PerformanceMetrics() {
                   "Student"
 
                 const dateVal = entry.createdAt || entry.submittedAt || entry.date
-                const feedbackText = entry.feedback || entry.notes || ""
+                const feedbackText = entry.studentFeedback || entry.feedback || entry.notes || ""
 
                 return (
                   <div key={entry.id || entry.bookingId} className="rounded-lg border p-3 bg-card space-y-1">
