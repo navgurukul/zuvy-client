@@ -327,6 +327,8 @@ export interface TestUploadLauncherProps {
   getTestPlan: () => CodingTestPlan | null;
   /** Called once a session is open (new or resumed), so the form can lock the setup. */
   onSessionStarted: () => void;
+  /** Called when the open session was discarded (here or in another tab), so the form can unlock the setup. */
+  onSessionEnded: () => void;
   /** Called when the test-case tab says the test cases were published. */
   onPublished?: () => void;
   onClose: () => void;
@@ -369,6 +371,21 @@ export interface TestSetupEditorProps {
   /** Called when the change was refused because the live test cases or the open session changed meanwhile. */
   onOutOfDate: () => void;
   /** Tells other tabs (the test-case page) that a session was opened. */
+  postMessage: (type: TestCasesChannelMessage['type'], uploadId?: string) => void;
+}
+
+// AddMoreTestCases ("How many more test cases?" in the edit dialog)
+export interface AddMoreTestCasesProps {
+  questionId: number;
+  /** The live test cases; the new ones are added after them, with the same inputs. */
+  activeSet: ActiveTestSet;
+  /** Why adding is not possible right now (shown under the button), or null when it is. */
+  blockedReason: string | null;
+  /** Called after a session was opened, so the open session shows. */
+  onOpened: () => void;
+  /** Called when the live test cases or the open session changed elsewhere. */
+  onOutOfDate: () => void;
+  /** Tells the other tabs of this question that a session was opened. */
   postMessage: (type: TestCasesChannelMessage['type'], uploadId?: string) => void;
 }
 

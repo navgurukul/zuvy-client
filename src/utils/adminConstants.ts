@@ -112,7 +112,15 @@ export const TEST_VALUE_PATTERNS = {
     INTEGER: /^[+-]?\d+$/,
     DECIMAL: /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/,
     BOOLEAN: /^(true|false)$/i,
+    /** One JSON number, read from where the scan stands (sticky). */
+    JSON_NUMBER: /-?\d+(\.\d+)?([eE][+-]?\d+)?/y,
 } as const
+
+/**
+ * Digits shown of a number that cannot be saved exactly, in its error
+ * message (a pasted number can be thousands of digits long).
+ */
+export const BAD_NUMBER_PREVIEW_DIGITS = 20
 
 // ---- Coding questions: examples students see ----
 

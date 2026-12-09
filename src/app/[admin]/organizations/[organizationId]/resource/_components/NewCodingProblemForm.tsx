@@ -245,7 +245,10 @@ export default function NewCodingProblemForm({
     const getTestPlan = () => {
         const values = form.getValues()
         const testPlan = parseTestPlan(values)
-        if (!testPlan) form.trigger([...TEST_SETUP_FIELDS])
+        // Show what is wrong, or clear errors left from an earlier try (the
+        // form only checks again on typing after a real submit).
+        if (testPlan) form.clearErrors([...TEST_SETUP_FIELDS])
+        else form.trigger([...TEST_SETUP_FIELDS])
         return testPlan
     }
 
@@ -639,11 +642,15 @@ export default function NewCodingProblemForm({
                                                         maxLength={2}
                                                         placeholder={`${MIN_TEST_CASES} to ${MAX_TEST_CASES}`}
                                                         {...field}
-                                                        onChange={(e) =>
+                                                        onChange={(e) => {
                                                             field.onChange(
                                                                 sanitizeTestCountInput(e.target.value)
                                                             )
-                                                        }
+                                                            // An error shown from an earlier try goes away as soon as the number is fixed.
+                                                            if (form.getFieldState('testCount').error) {
+                                                                form.trigger('testCount')
+                                                            }
+                                                        }}
                                                     />
                                                 </FormControl>
                                                 <FormMessage />
@@ -665,6 +672,7 @@ export default function NewCodingProblemForm({
                                         questionId={savedQuestion.id}
                                         getTestPlan={getTestPlan}
                                         onSessionStarted={() => setIsSessionStarted(true)}
+                                        onSessionEnded={() => setIsSessionStarted(false)}
                                         onPublished={handlePublished}
                                         onClose={() => setIsDialogOpen(false)}
                                     />

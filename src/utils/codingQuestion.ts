@@ -16,6 +16,7 @@ import {
     TEST_FILE_KINDS,
     TEST_UPLOAD_ERROR_CODES,
     TEST_VALUE_PATTERNS,
+    BAD_NUMBER_PREVIEW_DIGITS,
 } from './adminConstants'
 import { formatBytes, getUtf8ByteLength, normalizeLineBreaks } from './common'
 import type {
@@ -130,6 +131,29 @@ export const sanitizeTestCountInput = (raw: string) => {
         return String(MAX_TEST_CASES)
     }
     return digits
+}
+
+/**
+ * Cleans the "How many more test cases?" field: digits only, at most two, no
+ * leading zero. Unlike the field above, a number that is too big is kept, so
+ * the admin sees why it is refused (see getMoreTestsError).
+ */
+export const sanitizeMoreTestsInput = (raw: string) =>
+    raw.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 2)
+
+/**
+ * Why the "How many more test cases?" value cannot be used, or null when it
+ * can. An empty field has no error yet; the button just stays off.
+ */
+export const getMoreTestsError = (value: string, savedCount: number) => {
+    if (value === '') return null
+    const count = Number(value)
+    const maxMore = MAX_TEST_CASES - savedCount
+    if (count < 1) return 'Enter at least 1.'
+    if (count > maxMore) {
+        return `Total number of allowed test cases is ${MAX_TEST_CASES}, so you can add only up to ${maxMore} test case${maxMore === 1 ? '' : 's'}.`
+    }
+    return null
 }
 
 // ---- Question details (Details tab) ----
@@ -473,11 +497,83 @@ const getJsonShapeError = (type: string, value: unknown): string | null => {
     }
 }
 
+/** The start of a long number, for an error message. */
+const shortenNumber = (text: string) =>
+    text.length > BAD_NUMBER_PREVIEW_DIGITS
+        ? `${text.slice(0, BAD_NUMBER_PREVIEW_DIGITS)}… (${text.length} characters)`
+        : text
+
+/**
+ * A number in valid JSON text that would not be saved as typed, with the
+ * reason, or null when every number is kept.
+ *
+ * The server saves JSON values as `JSON.stringify(JSON.parse(value))`. A JS
+ * number keeps about 15 to 17 digits, so:
+ * - a number too big for it (over about 309 digits) becomes `null`;
+ * - a whole number with more digits than that is rounded
+ *   (12345678901234567890 becomes 12345678901234567000).
+ * Both change the test case without telling anyone, so the value is refused.
+ * Decimals are left alone: rounding their last digits is normal for floats.
+ *
+ * Numbers inside JSON strings ("123…") are skipped; text is kept exactly.
+ */
+const findChangedJsonNumber = (text: string): string | null => {
+    const numberPattern = new RegExp(TEST_VALUE_PATTERNS.JSON_NUMBER)
+    let inString = false
+    let index = 0
+    while (index < text.length) {
+        const char = text[index]
+        if (inString) {
+            // A backslash escapes the next character, so skip both.
+            if (char === '\\') index += 2
+            else {
+                if (char === '"') inString = false
+                index += 1
+            }
+            continue
+        }
+        if (char === '"') {
+            inString = true
+            index += 1
+            continue
+        }
+        if (char !== '-' && (char < '0' || char > '9')) {
+            index += 1
+            continue
+        }
+
+        numberPattern.lastIndex = index
+        const match = numberPattern.exec(text)
+        // Cannot happen in valid JSON; move on rather than loop forever.
+        if (!match) {
+            index += 1
+            continue
+        }
+        const token = match[0]
+        index += token.length
+
+        const saved = Number(token)
+        if (!Number.isFinite(saved)) {
+            return `The number ${shortenNumber(token)} is too big to save; it would be saved as null. To keep it, put it in quotes as text (like "123…"), or use a smaller number.`
+        }
+        const isWholeNumber = match[1] === undefined && match[2] === undefined
+        if (
+            isWholeNumber &&
+            !Number.isSafeInteger(saved) &&
+            BigInt(token) !== BigInt(saved)
+        ) {
+            return `The number ${shortenNumber(token)} has too many digits to keep exactly; it would be saved as ${shortenNumber(String(saved))}. Whole numbers keep up to 15 digits exactly. To keep all digits, put it in quotes as text.`
+        }
+    }
+    return null
+}
+
 /**
  * Checks one value against its data type. Returns a message for the admin,
  * or null when the value is fine.
  * - Every value is required.
- * - JSON types must be valid JSON of the right shape, on one or more lines.
+ * - JSON types must be valid JSON of the right shape, on one or more lines,
+ *   and every number in them must be saved exactly (see findChangedJsonNumber).
  * - The expected output of type `str` can be any text, on several lines.
  * - Every other value must be on one line.
  */
@@ -496,7 +592,7 @@ export const getTestValueError = (
             const reason = error instanceof Error ? ` (${error.message})` : ''
             return `Must be valid JSON${reason}.`
         }
-        return getJsonShapeError(type, parsed)
+        return getJsonShapeError(type, parsed) ?? findChangedJsonNumber(value)
     }
 
     if (type === 'str') {

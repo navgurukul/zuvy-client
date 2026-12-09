@@ -60,6 +60,7 @@ import {
     splitInputPreview,
 } from '@/utils/codingQuestion'
 import { downloadTextFile, formatBytes } from '@/utils/common'
+import AddMoreTestCases from './AddMoreTestCases'
 import CodingExamples from './CodingExamples'
 import LiveTestCaseEditor from './LiveTestCaseEditor'
 import TestSetupEditor from './TestSetupEditor'
@@ -210,8 +211,9 @@ function TestCasePreview({
  * - "Inputs and output" card: the saved inputs and output, locked, with
  *   "Change inputs" (opens TestSetupEditor inside the card).
  * - "Saved test cases" card: how many are saved and the space used, the open
- *   session (if any), and the list. Each row opens to show previews and a
- *   "Download full test case" button.
+ *   session (if any), "How many more test cases?" (AddMoreTestCases), and
+ *   the list. Each row opens to show previews and a "Download full test
+ *   case" button.
  * - Edit: opens one test case with its full values. Saving makes the change
  *   live straight away (see useLiveTestCaseEdit).
  * - Delete: asks first, then deletes straight away. The test cases after it
@@ -343,6 +345,13 @@ export default function LiveTestCases({
     const examplesLockedReason = isBlockedBySession
         ? 'A test session is open for this question. Examples can be changed once it is published or discarded.'
         : isBusy || Boolean(edit.editingTest) || isSetupOpen
+          ? 'Finish the change to the test cases above first.'
+          : null
+
+    // Adding more test cases opens a session, so it waits for the same things.
+    const addMoreBlockedReason = isBlockedBySession
+        ? 'A test session is open. Publish or discard it first.'
+        : actionsDisabled
           ? 'Finish the change to the test cases above first.'
           : null
 
@@ -689,6 +698,18 @@ export default function LiveTestCases({
                         </div>
 
                         {sessionBanner}
+
+                        {/* "How many more test cases?", like the design. Hidden while one test case is edited. */}
+                        {!edit.editingTest && (
+                            <AddMoreTestCases
+                                questionId={questionId}
+                                activeSet={activeSet}
+                                blockedReason={addMoreBlockedReason}
+                                onOpened={reloadAll}
+                                onOutOfDate={reloadAll}
+                                postMessage={postMessage}
+                            />
+                        )}
 
                         {edit.editingTest ? (
                             <div className="mt-5">

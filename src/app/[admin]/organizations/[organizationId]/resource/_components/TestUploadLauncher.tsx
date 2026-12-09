@@ -52,11 +52,14 @@ import {
  * 2. If another session is already open, the admin can resume it, or discard it
  *    and start again (after confirming).
  * 3. Once a session is open, the button just brings the test-case tab back.
+ * 4. If that session is discarded (in the test-case tab), the setup unlocks
+ *    and "Add Test Cases" starts a new session.
  */
 export default function TestUploadLauncher({
     questionId,
     getTestPlan,
     onSessionStarted,
+    onSessionEnded,
     onPublished,
     onClose,
 }: TestUploadLauncherProps) {
@@ -82,6 +85,8 @@ export default function TestUploadLauncher({
     // Updates from the test-case tab.
     const [isTabClosed, setIsTabClosed] = useState(false)
     const [isPublished, setIsPublished] = useState(false)
+    // True after the open session was discarded; the setup can be changed again.
+    const [isDiscarded, setIsDiscarded] = useState(false)
 
     const { postMessage } = useTestCasesChannel(questionId, (message) => {
         if (message.type === TEST_CASES_MESSAGE_TYPES.TESTS_COMMITTED) {
@@ -91,6 +96,20 @@ export default function TestUploadLauncher({
             onPublished?.()
         } else if (message.type === TEST_CASES_MESSAGE_TYPES.TAB_CLOSED) {
             setIsTabClosed(true)
+        } else if (message.type === TEST_CASES_MESSAGE_TYPES.SESSION_REPLACED) {
+            // The session shown here was discarded (in the test-case tab, or
+            // replaced from another dialog). Forget it, so "Add Test Cases"
+            // starts a new one instead of reopening a tab with no session.
+            if (session && message.uploadId === session.uploadId) {
+                setSession(null)
+                setIsTabClosed(false)
+                setIsTabBlocked(false)
+                setIsDiscarded(true)
+                onSessionEnded()
+            }
+            if (existingSession && message.uploadId === existingSession.uploadId) {
+                setExistingSession(null)
+            }
         }
     })
 
@@ -123,6 +142,7 @@ export default function TestUploadLauncher({
         if (result.status === 'opened') {
             setSession(result.session)
             setExistingSession(null)
+            setIsDiscarded(false)
             onSessionStarted()
             postMessage(
                 replaceOpen
@@ -194,7 +214,9 @@ export default function TestUploadLauncher({
                 <p className="text-sm text-muted-foreground">
                     {isPublished
                         ? 'Its test cases are published and live. You can add examples for students below, or close this dialog.'
-                        : 'Check the setup above, then add its test cases one at a time. The setup is locked once you start.'}
+                        : isDiscarded
+                          ? 'The test session was discarded and nothing was saved. Change the setup above if needed, then add the test cases again.'
+                          : 'Check the setup above, then add its test cases one at a time. The setup is locked once you start.'}
                 </p>
             )}
 
