@@ -979,6 +979,9 @@ export const getPlaceholder = (type: string) => {
     if (type === 'bool') {
         return 'Add true or false (e.g., true)'
     }
+    if (type === 'jsonType') {
+        return 'Add JSON with double-quoted keys (e.g., {"age": 25} or [1, 2])'
+    }
     return 'Add Input'
 }
 

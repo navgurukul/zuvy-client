@@ -27,6 +27,8 @@ import {
     filteredCodingQuestions,
 } from '@/utils/admin'
 import QuestionDescriptionModal from '../../courses/[courseId]/module/_components/Assessment/QuestionDescriptionModal'
+import NoTestCasesBadge from '../_components/NoTestCasesBadge'
+import { hasNoTestCasesYet } from '@/utils/codingQuestion'
 // import QuestionDescriptionModal from '../../courses/[courseId]/module/_components/Assessment/QuestionDescriptionModal'
 
 export const columns: ColumnDef<CodingQuestion>[] = [
@@ -39,8 +41,12 @@ export const columns: ColumnDef<CodingQuestion>[] = [
             const codingQuestion = row.original
 
             return (
-                <span className="text-start w-[400px] flex ">
+                <span className="text-start w-[400px] flex flex-wrap items-center gap-2">
                     {codingQuestion.title}
+                    {/* E.g. its first test session expired before publishing. */}
+                    {hasNoTestCasesYet(codingQuestion) && (
+                        <NoTestCasesBadge title="Open it with Edit to set up its test cases. Until then it cannot be added to a chapter or an assessment." />
+                    )}
                 </span>
             )
         },

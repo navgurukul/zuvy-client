@@ -38,14 +38,21 @@ export type TestCase = {
     memory?: number; 
     time?: number;
     stdout:string
-  testCases: {
+  /** The linked test case; null once it was deleted, absent for hidden tests. */
+  testCases?: {
     map(arg0: (testCase: TestCase, index: number) => JSX.Element): import("react").ReactNode;
     inputs: any;
     expectedOutput: {
       parameterType: string;
       parameterValue: any;
     };
-  };
+  } | null;
+  /** The input and expected output it was judged with (plain text; null for hidden tests and older results). */
+  stdIn?: string | null;
+  expectedOutput?: string | null;
+  /** Set for hidden (uploaded) test cases. */
+  hidden?: boolean;
+  testSetId?: number | null;
 };
 
 

@@ -21,6 +21,8 @@ import { decodeBase64 } from '@/utils/students'
 import Editor from '@monaco-editor/react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { CodingSubmissionData, TestCase } from '@/app/student/course/[courseId]/org/[orgId]/studentAssessment/_studentAssessmentComponents/projectStudentAssessmentUtilsType'
+import { getResultTestView } from '@/utils/codingResult'
+import { RESULT_TEST_DELETED_MESSAGE, RESULT_TEST_HIDDEN_MESSAGE } from '@/utils/constant'
 import { Button } from '@/components/ui/button'
 import { useThemeStore } from '@/store/store'
 import useWindowSize from '@/hooks/useHeightWidth'
@@ -330,6 +332,8 @@ const CodingSubmission = ({ codingSubmissionsData, loading }: { codingSubmission
                 <div className="space-y-6">
                   {TestCasesSubmission.map((testCase, index) => {
                     const isPassed = testCase.status === 'passed' || testCase.status === 'Accepted' || testCase.status === 'AC'
+                    // Stored values first; the linked test case for older results (see getResultTestView).
+                    const view = getResultTestView(testCase)
                     return (
                       <div
                         key={index}
@@ -361,38 +365,59 @@ const CodingSubmission = ({ codingSubmissionsData, loading }: { codingSubmission
 
                         {/* Test Case Details */}
                         <div className="space-y-4">
-                          <div>
-                            <div className="flex items-center space-x-2 mb-2">
-                              <Play size={16} className="text-muted-foreground" />
-                              <p className="font-semibold text-foreground">Inputs</p>
-                            </div>
-                            <div className="bg-muted/50 rounded-lg p-4 border border-border/50">
-                              {renderInputs(testCase.testCases.inputs, index)}
-                            </div>
-                          </div>
+                          {view.isHidden ? (
+                            <p className="text-sm text-muted-foreground text-left">{RESULT_TEST_HIDDEN_MESSAGE}</p>
+                          ) : (
+                            <>
+                              <div>
+                                <div className="flex items-center space-x-2 mb-2">
+                                  <Play size={16} className="text-muted-foreground" />
+                                  <p className="font-semibold text-foreground">Inputs</p>
+                                </div>
+                                <div className="bg-muted/50 rounded-lg p-4 border border-border/50">
+                                  {view.inputText !== null ? (
+                                    <pre className="font-mono text-sm text-left text-foreground whitespace-pre-wrap break-all">{view.inputText}</pre>
+                                  ) : view.linkedInputs ? (
+                                    renderInputs(view.linkedInputs as TestCase['inputs'], index)
+                                  ) : (
+                                    <p className="text-sm text-muted-foreground text-left">{RESULT_TEST_DELETED_MESSAGE}</p>
+                                  )}
+                                </div>
+                              </div>
 
-                          <div>
-                            <div className="flex items-center space-x-2 mb-2">
-                              <CheckCircle2 size={16} className="text-muted-foreground" />
-                              <p className="font-semibold text-foreground">Expected Output</p>
-                            </div>
-                            <div className="bg-muted/50 rounded-lg p-4 border border-border/50 font-mono text-sm text-left">
-                              {formatValue(testCase.testCases.expectedOutput.parameterValue)}
-                            </div>
-                          </div>
+                              <div>
+                                <div className="flex items-center space-x-2 mb-2">
+                                  <CheckCircle2 size={16} className="text-muted-foreground" />
+                                  <p className="font-semibold text-foreground">Expected Output</p>
+                                </div>
+                                <div className="bg-muted/50 rounded-lg p-4 border border-border/50 font-mono text-sm text-left">
+                                  {view.expectedText !== null ? (
+                                    <pre className="font-mono text-sm text-left whitespace-pre-wrap break-all">{view.expectedText}</pre>
+                                  ) : view.linkedExpected ? (
+                                    formatValue(view.linkedExpected.parameterValue)
+                                  ) : (
+                                    <span className="font-sans text-muted-foreground">{RESULT_TEST_DELETED_MESSAGE}</span>
+                                  )}
+                                </div>
+                              </div>
+                            </>
+                          )}
 
-                          <div>
-                            <div className="flex items-center space-x-2 mb-2">
-                              <Terminal size={16} className="text-muted-foreground" />
-                              <p className="font-semibold text-foreground">Your Output</p>
+                          {/* A hidden test case's output is never sent, so "No output generated" would be wrong there. */}
+                          {(!view.isHidden || testCase.stdout) && (
+                            <div>
+                              <div className="flex items-center space-x-2 mb-2">
+                                <Terminal size={16} className="text-muted-foreground" />
+                                <p className="font-semibold text-foreground">Your Output</p>
+                              </div>
+                              <div className={`rounded-lg p-4 border font-mono text-sm text-left ${testCase.stdout
+                                ? 'bg-muted/50 border-border/50 text-foreground'
+                                : 'bg-muted/30 border-border/30 text-muted-foreground italic'
+                                }`}>
+                                {testCase.stdout || 'No output generated'}
+                              </div>
                             </div>
-                            <div className={`rounded-lg p-4 border font-mono text-sm text-left ${testCase.stdout
-                              ? 'bg-muted/50 border-border/50 text-foreground'
-                              : 'bg-muted/30 border-border/30 text-muted-foreground italic'
-                              }`}>
-                              {testCase.stdout || 'No output generated'}
-                            </div>
-                          </div>
+                          )}
 
                           {testCase.stderr && (
                             <div>

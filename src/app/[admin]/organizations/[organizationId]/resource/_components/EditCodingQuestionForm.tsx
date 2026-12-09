@@ -23,7 +23,7 @@ import {
     Select,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { Plus, X } from 'lucide-react'
+import { Loader2, Plus, X } from 'lucide-react'
 import { api } from '@/utils/axios.config'
 import { toast } from '@/components/ui/use-toast'
 import {
@@ -45,9 +45,25 @@ import {
 } from './adminResourceComponentType'
 import { Input as PostcssInput } from 'postcss'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+    TEST_TABS_LIST_CLASS,
+    TEST_TABS_TRIGGER_CLASS,
+} from './testCaseStyles'
 import { useEditCodingQuestion } from '@/app/[admin]/hooks/useEditCodingQuestion'
+import { useActiveTestSet } from '@/app/[admin]/hooks/useActiveTestSet'
+import { useOpenTestUploadSession } from '@/app/[admin]/hooks/useOpenTestUploadSession'
+import { useCodingExamples } from '@/app/[admin]/hooks/useCodingExamples'
+import { CodingQuestionDetails, EditCodingQuestionData } from '@/app/[admin]/hooks/hookType'
 import { useParams } from 'next/navigation'
-import { getAvailableInputTypes, removeInputFromTestCases, validateCodingInputValue } from '@/utils/codingQuestion'
+import {
+    areSameCodingDetails,
+    getAvailableInputTypes,
+    removeInputFromTestCases,
+    toCodingQuestionDetails,
+    validateCodingInputValue,
+} from '@/utils/codingQuestion'
+import { CODING_DETAIL_FIELDS } from '@/utils/adminConstants'
+import LiveTestCases from './LiveTestCases'
 
 const noSpecialCharacters = /^[a-zA-Z0-9\s]*$/
 
@@ -130,6 +146,8 @@ export default function EditCodingQuestionForm() {
 
     const [hasSyntaxErrors, setHasSyntaxErrors] = useState(false)
     const [activeTab, setActiveTab] = useState('details')
+    // The question details as last saved (see handleSaveDetails).
+    const savedDetailsRef = useRef<CodingQuestionDetails | null>(null)
 
     // Shared validation function for both inputs and outputs
     const validateFieldValue = (value: string, type: string) => {
@@ -295,6 +313,32 @@ export default function EditCodingQuestionForm() {
 
     let selectCodingQuestion = codingQuestions.filter((question: any) => {
         return question.id === editCodingQuestionId
+    })
+
+    // Questions made with the new flow keep their test cases as uploaded files
+    // (the "live test set"), managed in <LiveTestCases />. Older questions keep
+    // them inside the question ("inline") and still use the editor below.
+    const activeTestSet = useActiveTestSet(editCodingQuestionId ?? 0)
+    const openTestSession = useOpenTestUploadSession(editCodingQuestionId ?? 0)
+    const hasInlineTestCases = (selectCodingQuestion[0]?.testCases?.length ?? 0) > 0
+    const isLoadingTestCases = activeTestSet.loading || openTestSession.loading
+    // A question with uploaded test cases may also have inline ones: the
+    // examples students see. It still uses the live test cases screen.
+    // `activeTestSetId` (when the list sends it) keeps it there even if the
+    // live test cases fail to load, so the old editor is never shown for it.
+    const usesUploadedTests =
+        !hasInlineTestCases ||
+        Boolean(selectCodingQuestion[0]?.activeTestSetId) ||
+        Boolean(activeTestSet.activeSet) ||
+        Boolean(openTestSession.session)
+
+    // The examples students see. Saving them also sends the details as last
+    // saved (the update request needs them), never unsaved edits.
+    const codingExamples = useCodingExamples({
+        questionId: editCodingQuestionId ?? 0,
+        initialExamples: selectCodingQuestion[0]?.testCases,
+        getDetails: () => savedDetailsRef.current,
+        onSaved: () => getAllCodingQuestions(setCodingQuestions, orgId),
     })
 
     const InputTypeSelect = ({
@@ -488,6 +532,10 @@ export default function EditCodingQuestionForm() {
             const mappedTestCases = question.testCases.map(
                 (testCase: TestCases) => ({
                     id: testCase.id,
+                    // The server's id of this saved test case. `id` above is
+                    // also used as a React key, and new test cases get a local
+                    // one (Date.now()), so only `savedId` is sent back on update.
+                    savedId: testCase.id,
                     inputs: testCase.inputs.map((input: TestCaseInput) => ({
                         id: Date.now() + Math.random(),
                         type: input.parameterType,
@@ -539,6 +587,8 @@ export default function EditCodingQuestionForm() {
                 topics: question.tagId,
                 testCases: mappedTestCases,
             })
+            // The details as saved, so "Save changes" can skip a request when nothing changed.
+            savedDetailsRef.current = toCodingQuestionDetails(form.getValues())
         }
     }, [])
 
@@ -585,6 +635,47 @@ export default function EditCodingQuestionForm() {
     }
 
     // Update the handleEditSubmit function to remove redundant validations
+    /** Sends the update, then closes the dialog and reloads the list (older questions with inline test cases). */
+    const saveQuestion = async (data: EditCodingQuestionData) => {
+        const success = await editQuestion(orgId, editCodingQuestionId, data)
+        if (success) {
+            setIsCodingEditDialogOpen(false)
+            getAllCodingQuestions(setCodingQuestions, orgId)
+        }
+        // Error case automatically handled by hook
+    }
+
+    /**
+     * "Save changes" on the Details tab, for questions with uploaded test
+     * cases. Only the details are sent: leaving out `testCases` tells the
+     * server to keep the test cases as they are. When nothing changed, no
+     * request is sent. Either way it then moves to the Test Cases tab.
+     */
+    const handleSaveDetails = async () => {
+        if (loading) return
+        const isValid = await form.trigger([...CODING_DETAIL_FIELDS])
+        if (!isValid) return
+
+        const details = toCodingQuestionDetails(form.getValues())
+        if (
+            savedDetailsRef.current &&
+            areSameCodingDetails(details, savedDetailsRef.current)
+        ) {
+            setActiveTab('testcases')
+            return
+        }
+
+        const success = await editQuestion(orgId, editCodingQuestionId, {
+            ...details,
+            updatedAt: new Date().toISOString(),
+            content: {},
+        })
+        if (!success) return
+        savedDetailsRef.current = details
+        setActiveTab('testcases')
+        getAllCodingQuestions(setCodingQuestions, orgId)
+    }
+
     const handleEditSubmit = async (values: z.infer<typeof formSchema>) => {
         let hasErrors = showSyntaxErrors(testCases)
 
@@ -753,6 +844,13 @@ export default function EditCodingQuestionForm() {
                     }
 
                     return {
+                        // Saved test cases keep their id, so the server updates
+                        // those rows instead of deleting and adding them again.
+                        // New ones have no id and are added. Test cases removed
+                        // here are left out, so the server deletes them.
+                        ...(typeof testCase.savedId === 'number' && {
+                            id: testCase.savedId,
+                        }),
                         inputs: finalInputs,
                         expectedOutput: {
                             parameterType: testCase.output.type,
@@ -776,20 +874,13 @@ export default function EditCodingQuestionForm() {
         }
 
         // Use hook instead of direct API call
-        const success = await editQuestion(orgId, editCodingQuestionId, formattedData)
-
-        if (success) {
-            // Close dialog
-            setIsCodingEditDialogOpen(false)
-
-            // Refresh data
-            getAllCodingQuestions(setCodingQuestions, orgId)
-        }
-        // Error case automatically handled by hook
+        await saveQuestion(formattedData)
     }
 
     return (
-        <main className="flex flex-col p-3 w-full items-center text-foreground">
+        // `min-w-0` lets the dialog keep its width: without it, a long line in a
+        // test case would widen the dialog's layout and add a sideways scroll bar.
+        <main className="flex flex-col p-3 w-full min-w-0 items-center text-foreground">
             {/* Remove this navigation:
             <div
                 className="flex align-middle self-start text-[rgb(81,134,114)] cursor-pointer"
@@ -804,7 +895,11 @@ export default function EditCodingQuestionForm() {
                 <form
                     onSubmit={(e) => {
                         e.preventDefault()
-                        handleButtonClick() // Call our custom handler
+                        if (isLoadingTestCases) return
+                        // Questions with uploaded test cases: Enter saves the details
+                        // on the Details tab only. Older questions keep one Update button.
+                        if (!usesUploadedTests) handleButtonClick()
+                        else if (activeTab === 'details') handleSaveDetails()
                     }}
                     className="w-full flex flex-col gap-4"
                 >
@@ -813,25 +908,17 @@ export default function EditCodingQuestionForm() {
                         onValueChange={setActiveTab}
                         className="w-full"
                     >
-                        <TabsList className="grid w-full grid-cols-2 bg-card">
+                        <TabsList className={TEST_TABS_LIST_CLASS}>
                             <TabsTrigger
                               value="details"
-                              className="
-                                bg-card text-foreground
-                                data-[state=active]:bg-primary
-                                data-[state=active]:text-white
-                              "
+                              className={TEST_TABS_TRIGGER_CLASS}
                             >
                               Details
                             </TabsTrigger>
-                        
+
                             <TabsTrigger
                               value="testcases"
-                              className="
-                                bg-card text-foreground
-                                data-[state=active]:bg-primary
-                                data-[state=active]:text-white
-                              "
+                              className={TEST_TABS_TRIGGER_CLASS}
                             >
                               Test Cases
                             </TabsTrigger>
@@ -991,6 +1078,33 @@ export default function EditCodingQuestionForm() {
                                     </FormItem>
                                 )}
                             />
+
+                            {/* Questions with uploaded test cases save their details here, on their own. */}
+                            {usesUploadedTests && !isLoadingTestCases && (
+                                <div className="space-y-3 border-t border-border pt-4 text-left">
+                                    <p className="text-sm text-muted-foreground">
+                                        Save changes updates the question details only. Test cases are managed on the Test Cases tab.
+                                    </p>
+                                    <div className="flex justify-end gap-2">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            onClick={() =>
+                                                setIsCodingEditDialogOpen(false)
+                                            }
+                                        >
+                                            Close
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            onClick={handleSaveDetails}
+                                            disabled={loading}
+                                        >
+                                            {loading ? 'Saving...' : 'Save changes'}
+                                        </Button>
+                                    </div>
+                                </div>
+                            )}
                         </TabsContent>
 
                         {/* Test Cases Tab */}
@@ -998,6 +1112,19 @@ export default function EditCodingQuestionForm() {
                             value="testcases"
                             className="space-y-4 mt-6"
                         >
+                            {isLoadingTestCases ? (
+                                <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
+                                    <Loader2 size={16} className="animate-spin" />
+                                    Loading test cases...
+                                </p>
+                            ) : usesUploadedTests && editCodingQuestionId ? (
+                                <LiveTestCases
+                                    questionId={editCodingQuestionId}
+                                    activeTestSet={activeTestSet}
+                                    openTestSession={openTestSession}
+                                    examples={codingExamples}
+                                />
+                            ) : (
                             <div className="text-left">
                                 <FormLabel className="text-lg font-semibold mb-4 block">
                                     Test Cases
@@ -1318,8 +1445,29 @@ export default function EditCodingQuestionForm() {
                                     Add Test Case
                                 </Button>
                             </div>
+                            )}
 
                             {/* Navigation & Submit Buttons */}
+                            {isLoadingTestCases ? null : usesUploadedTests ? (
+                                // Test case changes go live straight away, and the details
+                                // are saved on the Details tab, so only Close is needed here.
+                                <div className="space-y-3 border-t border-border pt-4 text-left">
+                                    <p className="text-sm text-muted-foreground">
+                                        Changes to test cases and examples above go live as soon as you make them. Question details are saved on the Details tab.
+                                    </p>
+                                    <div className="flex justify-end">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            onClick={() =>
+                                                setIsCodingEditDialogOpen(false)
+                                            }
+                                        >
+                                            Close
+                                        </Button>
+                                    </div>
+                                </div>
+                            ) : (
                             <div className="flex justify-end pt-6 border-t">
                                 <div className="flex gap-2">
                                     <Button
@@ -1341,6 +1489,7 @@ export default function EditCodingQuestionForm() {
                                     </Button>
                                 </div>
                             </div>
+                            )}
                         </TabsContent>
                     </Tabs>
                 </form>
