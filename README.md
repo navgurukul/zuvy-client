@@ -1,6 +1,6 @@
 # Zuvy Client
 
-Zuvy is a modern, role-based learning platform designed to provide an engaging and seamless educational experience. It supports multiple user roles including students, instructors, and administrators, each with tailored dashboards and functionalities
+Zuvy is a modern, role-based learning platform designed to provide an engaging and seamless educational experience. It supports multiple user roles including students, instructors, and administrators, each with tailored dashboards and functionalities.
 
 ## Project Overview
 
