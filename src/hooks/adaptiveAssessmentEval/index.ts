@@ -12,6 +12,7 @@ export * from "./useDeleteAdaptiveAssessmentEval";
 export * from "./useDeleteQuestionEval";
 export * from "./useDeleteTopicV2Eval";
 export * from "./useDismissGenerationRequestEval";
+export * from "./useEndAdaptiveAssessmentEval";
 export * from "./useGenerateQuestionsEval";
 export * from "./useGenerateRemainingQuestionsEval";
 export * from "./useGetAdaptiveAssessmentEval";

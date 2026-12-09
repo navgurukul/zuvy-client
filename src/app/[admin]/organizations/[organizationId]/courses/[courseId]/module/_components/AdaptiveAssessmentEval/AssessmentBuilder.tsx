@@ -1,654 +1,377 @@
 'use client';
-import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import { THEME, BANDS, LEVELS } from './constants';
-import { cellTarget, poolCapacity } from './helpers';
-import { useQuestionBank } from './useQuestionBank';
-import { BuilderScreen } from './screens/BuilderScreen';
-import { MonitorScreen } from './screens/MonitorScreen';
-import { BankPickerModal } from './modals/BankPickerModal';
-import { ReplaceModal } from './modals/ReplaceModal';
-import { pickDemoQuestion } from './helpers';
-import { Chapter, Question, BuilderState, LevelId } from './types';
-import { useModuleChapters } from '@/hooks/useModuleChapters';
-import { useCreateAiAssessment } from '@/hooks/createAiAssessmentEval';
-import { useMapQuestions } from '@/hooks/useAIMapAssesmentEval';
-import { useGetQuestionSets } from '@/hooks/useGetQuestionSetsEval';
-import { usePublishAssessment } from '@/hooks/usePublishingAssessmentEval';
-import { useScheduleAssessment } from '@/hooks/useScheduleAssessmentEval';
-import { useSaveAssessmentDraft } from '@/hooks/useSaveAssessmentDraftEval';
-import { useGetAiAssessmentsByChapter } from '@/hooks/useGetAiAsssessmentEval';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { ChevronLeft, Loader2 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
-import { usePathname } from 'next/navigation';
-import { useGetTopicsWithDifficultyEval } from '@/hooks/adaptiveAssessmentEval/useGetTopicsWithDifficultyEval';
-import { summarizeDistribution } from './distribution';
-import { BandCounts } from './types';
-import { useDetailsStepEval } from './useDetailsStepEval';
+import { useGetCurrentGenerationRequestEval } from '@/hooks/adaptiveAssessmentEval/useGetCurrentGenerationRequestEval';
+import { api } from '@/utils/axios.config';
+import { buildEvalUrl, toEvalApiError } from '@/hooks/adaptiveAssessmentEval/evalClient';
+import { AdaptiveAssessment, EvalApiError, EvalResult, GenerationPrefillRow } from '@/hooks/adaptiveAssessmentEval/types';
+import { WizardCtx } from './types';
+import { LoadError, fmtIST, isOrgError } from '@/components/adaptiveAssessment/evalUi';
+import { BuilderScreen, stepReachable } from './screens/BuilderScreen';
+import { ListScreen } from './screens/ListScreen';
+import { AssessmentPage } from './screens/AssessmentPage';
+import { GradesView, SubmissionDetailView, SubmissionsView } from './screens/Reports';
+import { StepDetails } from './steps/StepDetails';
+import { StepTopics } from './steps/StepTopics';
+import { StepBuild } from './steps/StepBuild';
+import { SetsView, StepReview } from './steps/StepReview';
+import { StepSettings } from './steps/StepSettings';
+import { StepPublish } from './steps/StepPublish';
+import { GenerateDialog } from './components/GenerateDialog';
+import { GenerationBadge } from './components/GenerationBadge';
 
-const STEPS = ['Details', 'Topics', 'Build Pool', 'Review', 'Settings', 'Publish'];
+type View =
+  | { kind: 'list' }
+  /** Loading an assessment; then the wizard (a draft) or its page */
+  | { kind: 'open'; id: number; step?: number }
+  | { kind: 'wizard'; step: number }
+  | { kind: 'page' }
+  | { kind: 'sets' }
+  | { kind: 'submissions'; id: number }
+  | { kind: 'submission'; id: number; studentId: number }
+  | { kind: 'grades' };
 
 interface AssessmentBuilderProps {
+  /** The module's Adaptive Assessment chapter */
   chapterId?: number;
   moduleId: number;
-  baselineOptions: Chapter[];
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  onSave?: (payload: any) => void;
-  bootcampId?: number;
-  chapterData?: any;
-  content?: any;
-  fetchChapterContent?: any;
-  courseId?: any;
   canEdit?: boolean;
-  topicId?: number;
 }
 
-export default function AssessmentBuilder({
-  chapterId: _chapterId,
-  moduleId: _moduleId,
-  baselineOptions: _dummyBaselineOptions,
-  ...restProps
-}: AssessmentBuilderProps) {
-  const { chapters } = useModuleChapters(_moduleId);
-  const quizChapters = useMemo(() => chapters.filter((chapter) => chapter.topicId === 4), [chapters]);
-  const baselineOptions = useMemo(() => {
-    return quizChapters.map((ch: any) => ({
-      id: ch.chapterId,
-      title: ch.chapterTitle,
-      questionCount: ch.questionCount || 0,
-    }));
-  }, [quizChapters]);
+/** The highest step up to `step` that this assessment can open. */
+const clampStep = (a: AdaptiveAssessment, step: number) => {
+  let s = Math.min(Math.max(Math.round(step) || 1, 1), 6);
+  while (s > 1 && !stepReachable(a, s)) s--;
+  return s;
+};
 
-  const [screen, setScreen] = useState<'builder' | 'monitor'>('builder');
-  const [step, setStep] = useState(0);
-  const [pool, setPool] = useState<Question[]>([]);
-  const [generating, setGenerating] = useState<any>(null);
-  const [genError, setGenError] = useState<string | null>(null);
-  const [bankPicker, setBankPicker] = useState<{ topic: string; band: string } | null>(null);
-  const [replaceModal, setReplaceModal] = useState<Question | null>(null);
-  const [previewLevel, setPreviewLevel] = useState<LevelId>('C');
-  const [showPreview, setShowPreview] = useState(false);
-  const [expanded, setExpanded] = useState<string | null>(null);
-  const [aiAssessmentId, setAiAssessmentId] = useState<number | null>(null);
+const Loading = () => (
+  <div className="flex items-center gap-2 p-8 text-sm text-muted-foreground">
+    <Loader2 size={16} className="animate-spin" /> Loading…
+  </div>
+);
 
-  const [a, setA] = useState<BuilderState>({
-    name: '',
-    objective: '',
-    outcomes: '',
-    questionsPerForm: 10,
-    chapterIds: [],
-    poolTopics: [],
-    poolTopicDescriptions: {},
-    poolTopicOutcomes: {},
-    distribution: {},
-    distributionKey: '',
-    mode: 'formative',
-    gateLevel: 'C',
-    timeLimit: '45 min',
-    proctorCopyPaste: true,
-    proctorTabChange: true,
-    status: 'editing',
-    scheduledDate: '',
-    scheduledTime: '',
+export default function AssessmentBuilder({ chapterId, moduleId, canEdit: canEditProp }: AssessmentBuilderProps) {
+  const canEdit = canEditProp !== false;
+  const pathname = usePathname();
+  const router = useRouter();
+  const search = useSearchParams();
+  const [, role, , orgSeg] = pathname.split('/');
+  const orgNum = Number(orgSeg);
+  const orgId = Number.isFinite(orgNum) && orgNum > 0 ? orgNum : undefined;
+
+  // ?aa=<id>&step=<n> opens one assessment, e.g. "Go back to Assessment Generation" from another module's page.
+  const [view, setView] = useState<View>(() => {
+    const id = Number(search?.get('aa'));
+    return id > 0 ? { kind: 'open', id, step: Number(search?.get('step')) || undefined } : { kind: 'list' };
   });
-  const set = useCallback((patch: Partial<BuilderState>) => {
-    setA((prev) => ({ ...prev, ...patch }));
+  const [fatal, setFatal] = useState<EvalApiError | null>(null);
+
+  // ---- The open assessment: fetched by id, then replaced by every call that returns it ----
+  const [assessment, setAssessmentState] = useState<AdaptiveAssessment | null>(null);
+  const [openError, setOpenError] = useState<EvalApiError | null>(null);
+  const prevRef = useRef<AdaptiveAssessment | null>(null);
+  /** Bumped by every open and by leaving for the list, so a slow open can't land after the user moved on */
+  const openSeq = useRef(0);
+  const setAssessment = useCallback((a: AdaptiveAssessment) => {
+    const prev = prevRef.current;
+    if (prev?.id === a.id && prev.displayStatus === 'scheduled' && a.displayStatus === 'draft') {
+      toast({
+        title: 'Moved back to draft',
+        description: 'This edit changed what the sets are built from, so the schedule was cleared. Build the pool and publish again.',
+        variant: 'warning',
+        duration: 8000,
+      });
+    }
+    prevRef.current = a;
+    setAssessmentState(a);
   }, []);
 
-  const hasInitializedBaseline = useRef(false);
-  useEffect(() => {
-    if (baselineOptions.length > 0 && !hasInitializedBaseline.current) {
-      set({ chapterIds: baselineOptions.map((c) => c.id) });
-      hasInitializedBaseline.current = true;
-    }
-  }, [baselineOptions, set]);
-
-  const showToast = useCallback((msg: string, variant: 'default' | 'success' | 'destructive' = 'success') => {
-    toast({ description: msg, duration: 3200 , variant });
-  }, []);
-  const pathname = usePathname(); 
-    const orgId = +pathname.split('/')[3];
-
-  // Step 1 (Details) on the new adaptive-assessment API: eligibility, create, edit, reopen.
-  const details = useDetailsStepEval({
-    moduleId: _moduleId,
-    chapterId: _chapterId,
-    orgId: Number.isFinite(orgId) && orgId > 0 ? orgId : undefined,
-    a,
-    set,
-    readOnly: !!aiAssessmentId,
-  });
-
-  const { questions: bankQuestions } = useQuestionBank();
-
-  // Org topics with easy/medium/hard question counts (same list as the Question Bank).
-  // Fetched each time the Topics step opens (guide 3.4), so counts are fresh after generating
-  // questions. Topics with no questions come back with zeros and can still be selected.
-  const {
-    data: rawOrgTopics,
-    isLoading: orgTopicsLoading,
-    error: orgTopicsApiError,
-    refetch: refreshOrgTopics,
-  } = useGetTopicsWithDifficultyEval({
-    orgId: Number.isFinite(orgId) && orgId > 0 ? orgId : undefined,
-    enabled: step === 1,
-  });
-  // The API can return the same topic name more than once. Selection works by name, and the
-  // server refuses two selected topics with one name (TOPIC_REPEATED), so keep one row per name:
-  // the one with the most questions, then the lowest id.
-  const orgTopics = useMemo(() => {
-    const byName = new Map<string, (typeof rawOrgTopics)[number]>();
-    rawOrgTopics.forEach((t) => {
-      const key = (t.name ?? '').trim().toLowerCase();
-      if (!key) return;
-      const kept = byName.get(key);
-      const better =
-        !kept ||
-        (t.total ?? 0) > (kept.total ?? 0) ||
-        ((t.total ?? 0) === (kept.total ?? 0) && t.id < kept.id);
-      if (better) byName.set(key, t);
-    });
-    // Keep the API's order.
-    const keep = new Set(byName.values());
-    return rawOrgTopics.filter((t) => keep.has(t));
-  }, [rawOrgTopics]);
-  const orgTopicsError = orgTopicsApiError
-    ? orgTopicsApiError.code || orgTopicsApiError.statusCode
-      ? orgTopicsApiError.message
-      : "Couldn't reach the server. Check your connection and try again."
-    : null;
-  const topicAvailability = useMemo(() => {
-    const m: Record<string, BandCounts> = {};
-    (orgTopics || []).forEach((t) => {
-      m[t.name] = {
-        easy: t.difficultyLevel?.easy ?? 0,
-        medium: t.difficultyLevel?.medium ?? 0,
-        hard: t.difficultyLevel?.hard ?? 0,
-      };
-    });
-    return m;
-  }, [orgTopics]);
-  const distributionSummary = useMemo(
-    () =>
-      summarizeDistribution(
-        a.poolTopics.map((t) => t.name),
-        a.distribution,
-        topicAvailability
-      ),
-    [a.poolTopics, a.distribution, topicAvailability]
-  );
-  const bankTopics = Array.from(new Set(bankQuestions.map((q: Question) => q.topic)));
-
-  const { createAiAssessment, isLoading: isCreatingAssessment, error: createAssessmentError } = useCreateAiAssessment({ org: orgId });
-  const { mapQuestions, isMapping, mapError } = useMapQuestions({ org: orgId });
-  const { getQuestionSets, isFetching: isFetchingQuestionSets, fetchError: questionSetsError, questionSets } = useGetQuestionSets({ org: orgId });
-  const { publishAssessment, isPublishing: isPublishingAssessment, publishError: publishAssessmentError } = usePublishAssessment();
-  const { scheduleAssessment, isScheduling: isSchedulingAssessment } = useScheduleAssessment();
-  const { saveAssessmentDraft } = useSaveAssessmentDraft();
-  const { getAiAssessmentsByChapter } = useGetAiAssessmentsByChapter({ org: orgId });
-  const isSubmittingAssessment = isCreatingAssessment || isMapping;
-
-  const hasHydratedFromExistingAssessment = useRef(false);
-
-  useEffect(() => {
-    if (!_chapterId || hasHydratedFromExistingAssessment.current) return;
-
-    let isActive = true;
-
-    const hydrateFromExistingAssessment = async () => {
-      const response = await getAiAssessmentsByChapter(_chapterId);
-      if (!isActive || !response?.length) return;
-
-      const latestAssessment = [...response].sort((x, y) => {
-        const xTs = new Date(x.updatedAt || x.createdAt).getTime();
-        const yTs = new Date(y.updatedAt || y.createdAt).getTime();
-        return yTs - xTs;
-      })[0];
-
-      const normalizedStatus: BuilderState['status'] =
-        latestAssessment.status === 'draft' ||
-        latestAssessment.status === 'published' ||
-        latestAssessment.status === 'scheduled' ||
-        latestAssessment.status === 'editing'
-          ? latestAssessment.status
-          : 'editing';
-
-      const normalizedMode: BuilderState['mode'] =
-        latestAssessment.scope === 'summative' ? 'summative' : 'formative';
-
-      const scheduledDate = latestAssessment.endDatetime
-        ? latestAssessment.endDatetime.slice(0, 10)
-        : '';
-      const scheduledTime = latestAssessment.endDatetime
-        ? latestAssessment.endDatetime.slice(11, 16)
-        : '';
-
-      setA((prev) => ({
-        ...prev,
-        name: latestAssessment.title || prev.name,
-        objective: latestAssessment.objective || prev.objective,
-        outcomes: latestAssessment.expectedOutcomes || prev.outcomes,
-        questionsPerForm:
-          latestAssessment.totalNumberOfQuestions || prev.questionsPerForm,
-        chapterIds:
-          latestAssessment.chapterIds?.length > 0
-            ? latestAssessment.chapterIds
-            : prev.chapterIds,
-        poolTopics:
-          latestAssessment.poolTopics?.length > 0
-            ? latestAssessment.poolTopics
-            : prev.poolTopics,
-        poolTopicDescriptions: prev.poolTopicDescriptions,
-        poolTopicOutcomes: prev.poolTopicOutcomes,
-        mode: normalizedMode,
-        status: normalizedStatus,
-        scheduledDate: scheduledDate || prev.scheduledDate,
-        scheduledTime: scheduledTime || prev.scheduledTime,
-      }));
-
-      setAiAssessmentId(latestAssessment.id);
-      hasInitializedBaseline.current = true;
-      hasHydratedFromExistingAssessment.current = true;
-
-      const setsResponse = await getQuestionSets(latestAssessment.id);
-      if (!isActive || !setsResponse?.sets?.length) return;
-
-      const mappedPool = setsResponse.sets.flatMap((set) =>
-        (set.questions || []).map((q) => ({
-          id: String(q.questionId),
-          qtype: 'mcq',
-          topic: q.topicName || 'General',
-          difficulty: q.difficulty || 'medium',
-          quarantined: false,
-          text: q.question,
-          source: 'ai' as const,
-          validated: true,
-          options: q.options ? Object.values(q.options) : [],
-          correctIndex: Number(q.correctOption) > 0 ? Number(q.correctOption) - 1 : 0,
-          explanation: q.topicDescription || 'Mapped from AI assessment',
-        }))
-      );
-
-      setPool(mappedPool);
-    };
-
-    hydrateFromExistingAssessment();
-
-    return () => {
-      isActive = false;
-    };
-  }, [_chapterId, getAiAssessmentsByChapter, getQuestionSets]);
-
-  const handleGenerateAndReview = useCallback(async () => {
-    try {
-      showToast('Creating assessment and mapping questions...');
-      const result = await createAiAssessment({
-        bootcampId: Number(restProps.courseId ?? 0),
-        chapterId: Number(_chapterId ?? 0),
-        title: a.name,
-        objective: a.objective,
-        expectedOutcomes: a.outcomes,
-        totalNumberOfQuestions: a.questionsPerForm,
-        chapterIds: a.chapterIds,
-        moduleId: _moduleId,
-        poolTopics: a.poolTopics,
-      });
-
-      if (!result) {
-        const message = 'Failed to create AI assessment.';
-        setGenError(message);
-        showToast(message, 'destructive');
-        return;
+  const fetchAssessment = useCallback(
+    async (id: number): Promise<EvalResult<AdaptiveAssessment>> => {
+      try {
+        const res = await api.get<AdaptiveAssessment>(buildEvalUrl(`/adaptive-assessment/assessments/${id}`, { orgId }));
+        return { data: res.data, error: null };
+      } catch (err) {
+        return { data: null, error: toEvalApiError(err, 'Failed to fetch the assessment') };
       }
-
-      const assessmentId = Number((result as any)?.data?.id ?? (result as any)?.id);
-      if (!assessmentId || Number.isNaN(assessmentId)) {
-        const message = 'Assessment created without a valid id.';
-        setGenError(message);
-        showToast(message, 'destructive');
-        return;
-      }
-
-      setAiAssessmentId(assessmentId);
-
-      const mapped = await mapQuestions({ aiAssessmentId: assessmentId });
-      if (!mapped) {
-        const message = 'Assessment created, but mapping failed.';
-        setGenError(message);
-        showToast(message, 'destructive');
-        return;
-      }
-
-      const setsResponse = await getQuestionSets(assessmentId);
-      if (setsResponse?.sets?.length) {
-        const mappedPool = setsResponse.sets.flatMap((set) =>
-          (set.questions || []).map((q) => ({
-            id: String(q.questionId),
-            qtype: 'mcq',
-            topic: q.topicName || 'General',
-            difficulty: q.difficulty || 'medium',
-            quarantined: false,
-            text: q.question,
-            source: 'ai' as const,
-            validated: true,
-            options: q.options ? Object.values(q.options) : [],
-            correctIndex: Number(q.correctOption) > 0 ? Number(q.correctOption) - 1 : 0,
-            explanation: q.topicDescription || 'Mapped from AI assessment',
-          }))
-        );
-        setPool(mappedPool);
-      }
-
-      setGenError(null);
-      showToast('Assessment created and mapped successfully. Moving to review.');
-      setStep(3);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Something went wrong while creating the assessment.';
-      setGenError(message);
-      showToast(message, 'destructive');
-    }
-  }, [a, createAiAssessment, getQuestionSets, mapQuestions, _chapterId, _moduleId, restProps.courseId, showToast]);
-
-  const targets = useMemo(() => {
-    const t: Record<string, Record<string, number>> = {};
-    a.poolTopics.forEach((topicObj) => {
-      const topic = topicObj.name;
-      t[topic] = {};
-      BANDS.forEach((b) => {
-        t[topic][b] = cellTarget(a.questionsPerForm, a.poolTopics.length, b);
-      });
-    });
-    return t;
-  }, [a.poolTopics, a.questionsPerForm]);
-
-  const coverage = useMemo(() => {
-    let met = 0,
-      total = 0,
-      missing = 0;
-    a.poolTopics.forEach((topicObj) => {
-      const topic = topicObj.name;
-      BANDS.forEach((b) => {
-        total++;
-        const have = pool.filter(
-          (q) =>
-            q.qtype === 'mcq' &&
-            q.topic === topic &&
-            q.difficulty === b &&
-            !q.quarantined
-        ).length;
-        const need = targets[topic]?.[b] ?? 0;
-        if (have >= need) met++;
-        else missing += need - have;
-      });
-    });
-    return { met, total, missing, complete: total > 0 && met === total };
-  }, [a.poolTopics, pool, targets]);
-
-  const generateForCell = useCallback(
-    (topic: string, band: string, count: number) => {
-      setGenerating({ topic, band });
-      setGenError(null);
-      console.log('[Generation context → production API]', {
-        topic,
-        band,
-        count,
-        objective: a.objective,
-        outcomes: a.outcomes,
-        topicDescription: a.poolTopicDescriptions[topic] ?? '',
-      });
-      setTimeout(() => {
-        const usedTexts = pool
-          .filter((q) => q.qtype === 'mcq' && q.topic === topic && q.difficulty === band)
-          .map((q) => q.text);
-        const gen: Question[] = [];
-        for (let i = 0; i < count; i++) {
-          const q = pickDemoQuestion(topic, band, [...usedTexts, ...gen.map((x) => x.text)]);
-          if (q) gen.push(q);
-          else break;
-        }
-        setPool((cur) => [...cur, ...gen]);
-        setGenerating(null);
-        if (gen.length > 0)
-          showToast(`Added ${gen.length} questions for ${topic}`);
-        else setGenError(`No more demo questions for ${topic} · ${band}.`);
-      }, 380);
     },
-    [pool, a.objective, a.outcomes, a.poolTopicDescriptions, showToast]
+    [orgId]
   );
 
-  const fillAllGaps = useCallback(() => {
-    setGenerating('bulk');
-    setGenError(null);
-    console.log('[Bulk generation context → production API]', {
-      topics: a.poolTopics.map(t => t.name),
-      objective: a.objective,
-      outcomes: a.outcomes,
-      topicDescriptions: a.poolTopicDescriptions,
-    });
-    let added = 0;
-    const next = [...pool];
-    a.poolTopics.forEach((topicObj) => {
-      const topic = topicObj.name;
-      BANDS.forEach((b) => {
-        const need =
-          (targets[topic]?.[b] ?? 0) -
-          next.filter(
-            (q) =>
-              q.qtype === 'mcq' &&
-              q.topic === topic &&
-              q.difficulty === b &&
-              !q.quarantined
-          ).length;
-        if (need <= 0) return;
-        const usedTexts = next
-          .filter((q) => q.qtype === 'mcq' && q.topic === topic && q.difficulty === b)
-          .map((q) => q.text);
-        for (let i = 0; i < need; i++) {
-          const q = pickDemoQuestion(topic, b, [...usedTexts, ...next.map((x) => x.text)]);
-          if (q) {
-            next.push(q);
-            usedTexts.push(q.text);
-            added++;
-          }
-        }
-      });
-    });
-    setPool(next);
-    setTimeout(() => {
-      setGenerating(null);
-      showToast(`Filled ${added} gap${added !== 1 ? 's' : ''} with demo questions`);
-    }, 250);
-  }, [a.poolTopics, a.objective, a.outcomes, a.poolTopicDescriptions, pool, showToast, targets]);
+  const goList = useCallback(() => {
+    openSeq.current++;
+    setView({ kind: 'list' });
+    setAssessmentState(null);
+    prevRef.current = null;
+    if (search?.get('aa')) router.replace(pathname);
+  }, [search, router, pathname]);
 
-  const publish = useCallback(async (status: string, endDatetime?: string) => {
-    const normalizedStatus = status as any;
+  // Refusals every screen treats the same way.
+  const refreshRef = useRef<() => Promise<void>>(async () => {});
+  const goListRef = useRef(goList);
+  goListRef.current = goList;
+  const handleError = useCallback((e: EvalApiError): boolean => {
+    if (isOrgError(e)) {
+      setFatal(e);
+      return true;
+    }
+    if (e.code === 'ASSESSMENT_LIVE_LOCKED') {
+      toast({ description: 'Editing is locked once an assessment goes live.', variant: 'warning' });
+      refreshRef.current();
+      setView({ kind: 'page' });
+      return true;
+    }
+    if (e.code === 'ASSESSMENT_NOT_FOUND') {
+      toast({ description: 'This assessment was deleted, or no longer exists.', variant: 'destructive' });
+      goListRef.current();
+      return true;
+    }
+    return false;
+  }, []);
 
-    if (status === 'published' || status === 'scheduled') {
-      const assessmentId = aiAssessmentId ?? Number(restProps.courseId ?? 0);
-      if (!assessmentId || Number.isNaN(assessmentId)) {
-        const msg = 'Assessment is not ready to publish yet.';
-        setGenError(msg);
-        showToast(msg, 'destructive');
+  const refresh = useCallback(async () => {
+    const id = prevRef.current?.id;
+    if (!id) return;
+    const { data, error } = await fetchAssessment(id);
+    if (data && prevRef.current?.id === id) setAssessment(data);
+    else if (error) handleError(error);
+  }, [fetchAssessment, setAssessment, handleError]);
+  refreshRef.current = refresh;
+
+  // Open one assessment: a draft goes to the wizard (at its furthest step), anything else to its page.
+  const openAssessment = useCallback(
+    async (id: number, step?: number) => {
+      const seq = ++openSeq.current;
+      setFatal(null);
+      setOpenError(null);
+      setView({ kind: 'open', id, step });
+      const { data: a, error } = await fetchAssessment(id);
+      if (seq !== openSeq.current) return;
+      if (error) {
+        if (!handleError(error)) setOpenError(error);
         return;
       }
-
-      const finalEndDatetime = endDatetime || `${a.scheduledDate || new Date().toISOString().slice(0, 10)}T${a.scheduledTime || '09:00'}:00+05:30`;
-      const response = await publishAssessment(assessmentId, { endDatetime: finalEndDatetime });
-      if (!response) {
-        const msg = 'Failed to publish assessment.';
-        setGenError(msg);
-        showToast(msg, 'destructive');
+      if (a.moduleId !== moduleId) {
+        router.push(`/${role}/organizations/${orgSeg}/courses/${a.bootcampId}/module/${a.moduleId}/chapters/${a.chapterId}?aa=${a.id}${step ? `&step=${step}` : ''}`);
         return;
       }
-    }
-
-    set({ status: normalizedStatus });
-    showToast(
-      status === 'published'
-        ? 'Published — learners will see this assessment.'
-        : status === 'scheduled'
-          ? `Scheduled for ${endDatetime || `${a.scheduledDate || ''} ${a.scheduledTime || ''}`}`
-          : 'Saved as draft.'
-    );
-  }, [a.scheduledDate, a.scheduledTime, aiAssessmentId, publishAssessment, restProps.courseId, set, showToast]);
-
-  const schedule = useCallback(async (startDatetime: string, endDatetime: string) => {
-    if (!aiAssessmentId) {
-      const msg = 'Assessment is not ready to schedule yet.';
-      setGenError(msg);
-      showToast(msg, 'destructive');
-      return;
-    }
-
-    const response = await scheduleAssessment(aiAssessmentId, { startDatetime, endDatetime });
-    if (!response) {
-      const msg = 'Failed to schedule assessment.';
-      setGenError(msg);
-      showToast(msg, 'destructive');
-      return;
-    }
-
-    set({ status: 'scheduled' });
-    showToast('Assessment scheduled.');
-  }, [aiAssessmentId, scheduleAssessment, set, setGenError, showToast]);
-
-  const saveDraft = useCallback(async () => {
-    if (!aiAssessmentId) {
-      const msg = 'Assessment is not ready to save as draft yet.';
-      setGenError(msg);
-      showToast(msg, 'destructive');
-      return;
-    }
-
-    const response = await saveAssessmentDraft(aiAssessmentId);
-    if (!response) {
-      const msg = 'Failed to save assessment draft.';
-      setGenError(msg);
-      showToast(msg, 'destructive');
-      return;
-    }
-
-    set({ status: 'draft' });
-    showToast('Saved as draft.');
-  }, [aiAssessmentId, saveAssessmentDraft, set, setGenError, showToast]);
-
-  const capacity = useMemo(
-    () => poolCapacity(pool, a.poolTopics.map(t => t.name), a.questionsPerForm),
-    [pool, a.poolTopics, a.questionsPerForm]
+      setAssessment(a);
+      const editable = canEdit && !a.locked;
+      setView(
+        editable && (step || a.displayStatus === 'draft') ? { kind: 'wizard', step: clampStep(a, step ?? a.wizardStep) } : { kind: 'page' }
+      );
+    },
+    [fetchAssessment, handleError, moduleId, router, role, orgSeg, canEdit, setAssessment]
   );
 
-  const stepValid = [
-    // Step 1: fields are validated when Continue saves them (see useDetailsStepEval).
-    !!aiAssessmentId || (!details.isBlocked && !details.isHydrating && !details.isSaving),
-    // Step 2: once generated the configuration is read-only; before that the
-    // topics must fill a full set and the bank must hold enough questions.
-    !!aiAssessmentId ||
-      (a.poolTopics.length > 0 &&
-        distributionSummary.perSet === a.questionsPerForm &&
-        distributionSummary.totalShort === 0),
-    true,
-    true,
-    true,
-    true,
-  ];
+  // A link with ?aa= opens that assessment once.
+  const initialOpen = useRef(view.kind === 'open' ? view : null);
+  useEffect(() => {
+    const v = initialOpen.current;
+    if (v) openAssessment(v.id, v.step);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const P = {
-    a,
-    set,
-    step,
-    setStep,
-    isSubmittingAssessment,
-    isCreatingAssessment,
-    isMapping,
-    onGenerateAndReview: handleGenerateAndReview,
-    aiAssessmentId,
-    questionSets,
-    isFetchingQuestionSets,
-    questionSetsError,
-    STEPS,
-    stepValid,
-    pool,
-    setPool,
-    targets,
-    coverage,
-    capacity,
-    generating,
-    genError,
-    setGenError,
-    generateForCell,
-    fillAllGaps,
-    bankPicker,
-    setBankPicker,
-    replaceModal,
-    setReplaceModal,
-    previewLevel,
-    setPreviewLevel,
-    showPreview,
-    setShowPreview,
-    expanded,
-    setExpanded,
-    publish,
-    schedule,
-    saveDraft,
-    showToast,
-    baselineOptions,
-    bankTopics,
-    bankQuestions,
-    orgTopics,
-    orgTopicsLoading,
-    orgTopicsError,
-    refreshOrgTopics,
-    topicAvailability,
-    distributionSummary,
-    moduleId: _moduleId,
-    courseId: restProps.courseId,
-    chapterId: _chapterId,
-    details,
+  // ---- Wizard navigation: a step may need to save before it is left ----
+  const leaveRef = useRef<(() => Promise<boolean>) | null>(null);
+  const setLeave = useCallback((fn: (() => Promise<boolean>) | null) => {
+    leaveRef.current = fn;
+  }, []);
+  const navigating = useRef(false);
+  const goTo = useCallback(async (step: number, skipLeave = false) => {
+    if (navigating.current) return;
+    navigating.current = true;
+    try {
+      if (!skipLeave && leaveRef.current && !(await leaveRef.current())) return;
+      setView({ kind: 'wizard', step });
+    } finally {
+      navigating.current = false;
+    }
+  }, []);
+  // Leaving the wizard keeps edits made after step 1; leaving step 1 is Cancel.
+  const exitWizard = useCallback(async () => {
+    if (view.kind === 'wizard' && view.step > 1 && leaveRef.current && !(await leaveRef.current())) return;
+    goList();
+  }, [view, goList]);
+
+  // ---- AI generation: the badge, and counts fetched again when a generation finishes ----
+  const gen = useGetCurrentGenerationRequestEval({ orgId });
+  const genStatus = gen.request?.status;
+  const [bankVersion, setBankVersion] = useState(0);
+  const prevGen = useRef(genStatus);
+  useEffect(() => {
+    if (prevGen.current === 'generating' && genStatus !== 'generating') setBankVersion((v) => v + 1);
+    prevGen.current = genStatus;
+  }, [genStatus]);
+  const [prefill, setPrefill] = useState<GenerationPrefillRow[] | null>(null);
+
+  const ctx = useMemo<WizardCtx | null>(
+    () =>
+      assessment && {
+        orgId,
+        moduleId,
+        assessment,
+        setAssessment,
+        refresh,
+        goTo,
+        setLeave,
+        handleError,
+        bankVersion,
+        generating: genStatus === 'generating',
+        openGenerate: setPrefill,
+        exit: goList,
+      },
+    [assessment, orgId, moduleId, setAssessment, refresh, goTo, setLeave, handleError, bankVersion, genStatus, goList]
+  );
+
+  const onPublished = (a: AdaptiveAssessment) => {
+    if (a.displayStatus === 'draft') {
+      toast({ description: 'Saved as draft. Students don’t see it.', variant: 'success' });
+      goList();
+      return;
+    }
+    toast({
+      description: a.displayStatus === 'scheduled' ? `Scheduled. It goes live on ${fmtIST(a.schedule.startDatetime)}.` : 'Published. Students can start it now.',
+      variant: 'success',
+    });
+    setView({ kind: 'page' });
   };
 
-  return (
-    <div className="h-full flex flex-col overflow-hidden bg-slate-50 dark:bg-background w-full">
-      {screen === 'builder' ? (
-        <BuilderScreen {...P} />
+  let body: React.ReactNode;
+  if (fatal) {
+    body = (
+      <LoadError
+        error={fatal}
+        onRetry={() => {
+          setFatal(null);
+          refresh();
+        }}
+      />
+    );
+  } else if (view.kind === 'list') {
+    body = (
+      <ListScreen
+        moduleId={moduleId}
+        orgId={orgId}
+        canEdit={canEdit}
+        onNew={() => {
+          goList();
+          setView({ kind: 'wizard', step: 1 });
+        }}
+        onOpen={(r) => openAssessment(r.id)}
+        onSubmissions={(r) => setView({ kind: 'submissions', id: r.id })}
+        onGrades={() => setView({ kind: 'grades' })}
+      />
+    );
+  } else if (view.kind === 'open') {
+    const { id, step } = view;
+    body = openError ? <LoadError error={openError} onRetry={() => openAssessment(id, step)} /> : <Loading />;
+  } else if (view.kind === 'wizard') {
+    const step =
+      view.step === 1 ? (
+        <StepDetails
+          moduleId={moduleId}
+          chapterId={chapterId}
+          orgId={orgId}
+          assessment={assessment}
+          onSaved={setAssessment}
+          handleError={handleError}
+          setLeave={setLeave}
+          onNext={() => goTo(2)}
+          onCancel={goList}
+        />
+      ) : !ctx ? (
+        <Loading />
+      ) : view.step === 2 ? (
+        <StepTopics key={ctx.assessment.id} ctx={ctx} />
+      ) : view.step === 3 ? (
+        <StepBuild ctx={ctx} />
+      ) : view.step === 4 ? (
+        <StepReview ctx={ctx} />
+      ) : view.step === 5 ? (
+        <StepSettings ctx={ctx} />
       ) : (
-        <MonitorScreen
-          a={a}
-          pool={pool}
-          capacity={capacity}
-          baselineOptions={baselineOptions}
-          onBack={() => setScreen('builder')}
-        />
-      )}
+        <StepPublish ctx={ctx} onDone={onPublished} />
+      );
+    body = (
+      <BuilderScreen step={view.step} assessment={assessment} onStep={(s) => goTo(s)} onList={exitWizard}>
+        {step}
+      </BuilderScreen>
+    );
+  } else if (view.kind === 'page' && assessment) {
+    body = (
+      <AssessmentPage
+        assessment={assessment}
+        orgId={orgId}
+        canEdit={canEdit}
+        setAssessment={setAssessment}
+        refresh={refresh}
+        handleError={handleError}
+        onViewSets={() => setView({ kind: 'sets' })}
+        onEdit={() => setView({ kind: 'wizard', step: 1 })}
+        onSubmissions={() => setView({ kind: 'submissions', id: assessment.id })}
+        onList={goList}
+      />
+    );
+  } else if (view.kind === 'sets' && assessment) {
+    body = (
+      <div className="mx-auto w-full max-w-[1000px] px-6 py-5 text-left">
+        <button type="button" onClick={() => setView({ kind: 'page' })} className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+          <ChevronLeft size={14} /> Back to the assessment
+        </button>
+        <h2 className="m-0 mb-4 text-xl font-bold">{assessment.title} — sets</h2>
+        <SetsView assessmentId={assessment.id} orgId={orgId} handleError={handleError} />
+      </div>
+    );
+  } else if (view.kind === 'submissions') {
+    body = (
+      <SubmissionsView
+        assessmentId={view.id}
+        orgId={orgId}
+        onBack={goList}
+        onOpen={(studentId) => setView({ kind: 'submission', id: view.id, studentId })}
+      />
+    );
+  } else if (view.kind === 'submission') {
+    body = (
+      <SubmissionDetailView
+        assessmentId={view.id}
+        studentId={view.studentId}
+        orgId={orgId}
+        onBack={() => setView({ kind: 'submissions', id: view.id })}
+      />
+    );
+  } else if (view.kind === 'grades') {
+    body = <GradesView moduleId={moduleId} orgId={orgId} onBack={goList} />;
+  } else {
+    body = <Loading />;
+  }
 
-      {bankPicker && (
-        <BankPickerModal
-          topic={bankPicker.topic}
-          band={bankPicker.band}
-          pool={pool}
-          setPool={setPool}
-          onClose={() => setBankPicker(null)}
-          showToast={showToast}
-          bankQuestions={bankQuestions}
-        />
-      )}
-      {replaceModal && (
-        <ReplaceModal
-          item={replaceModal}
-          pool={pool}
-          setPool={setPool}
-          onClose={() => setReplaceModal(null)}
-          showToast={showToast}
-          bankQuestions={bankQuestions}
-          levelCode={questionSets?.sets.find((set) => set.id === replaceModal.questionSetId)?.levelCode}
-          onReplaced={async () => {
-            if (!aiAssessmentId) return;
-            const levelCode = questionSets?.sets.find(
-              (set) => set.id === replaceModal.questionSetId
-            )?.levelCode;
-            await getQuestionSets(aiAssessmentId, levelCode);
+  return (
+    <div className="h-full w-full overflow-y-auto bg-background">
+      {body}
+      <GenerationBadge request={gen.request} orgId={orgId} onChanged={gen.refetch} onGoBack={(a) => openAssessment(a.id, 2)} />
+      {assessment && prefill && (
+        <GenerateDialog
+          open
+          onClose={() => setPrefill(null)}
+          orgId={orgId}
+          assessment={assessment}
+          prefill={prefill}
+          onStarted={(res) => {
+            setPrefill(null);
+            gen.refetch();
+            toast({
+              title: `Generating ${res.totalRequested} questions`,
+              description: "You can keep working. This step updates when they're ready.",
+              variant: 'success',
+            });
           }}
         />
       )}
-
     </div>
   );
 }

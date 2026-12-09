@@ -1,5 +1,5 @@
 // Types for the redesigned Adaptive Assessment API on the eval server.
-// Source: "Adaptive Assessment Redesign: Frontend API Guide" (3 December 2026).
+// Source: "Adaptive Assessment Redesign: Frontend API Guide" (4 December 2026).
 // Dates come back as ISO 8601 strings in UTC. Send dates with their zone.
 
 // ---------- Shared values ----------
@@ -74,6 +74,7 @@ export type EvalErrorCode =
     | "SCHEDULE_END_IN_PAST"
     | "SCHEDULE_END_BEFORE_START"
     | "NOT_SCHEDULED"
+    | "NOT_LIVE"
     | "CONFIRMATION_REQUIRED"
     | "BELOW_ASSESSMENT_MINIMUM"
     | "GENERATION_REQUEST_NOT_FOUND"
@@ -785,13 +786,17 @@ export interface SubmitAttemptBody {
 export type SubmitAttemptResponse = AttemptResult;
 
 export interface ReviewQuestion extends AttemptQuestion {
-    correctOption: number;
-    isCorrect: boolean;
+    /** null while answersVisible is false */
+    correctOption: number | null;
+    /** null while answersVisible is false. Never read null as wrong */
+    isCorrect: boolean | null;
 }
 
 export interface AttemptReview extends AttemptResult {
     assessmentId: number;
     title: string;
+    /** false while the assessment is still open: correct answers are held back */
+    answersVisible: boolean;
     questions: ReviewQuestion[];
 }
 

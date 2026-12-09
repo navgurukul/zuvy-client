@@ -42,7 +42,7 @@ function StudentLayoutContent({
 }) {
     const pathname = usePathname();
     const searchParams = useSearchParams();
-    const hideHeader = pathname.includes('/assessmentResult/') || pathname.includes('/codingChallenge') || pathname.includes('/projects');
+    const hideHeader = pathname.includes('/assessmentResult/') || pathname.includes('/codingChallenge') || pathname.includes('/projects') || pathname.includes('/aiAssessmentEval/');
     // const { roles, loading } = useRoles()
     const { user } = getUser()
     const roleFromPath = pathname.split('/')[1]?.toLowerCase() || ''
