@@ -8,7 +8,6 @@ import { useGetModuleAssessmentsEval } from '@/hooks/adaptiveAssessmentEval/useG
 import { useGetModuleEligibilityEval } from '@/hooks/adaptiveAssessmentEval/useGetModuleEligibilityEval';
 import { useDeleteAdaptiveAssessmentEval } from '@/hooks/adaptiveAssessmentEval/useDeleteAdaptiveAssessmentEval';
 import { ModuleAssessmentListItem } from '@/hooks/adaptiveAssessmentEval/types';
-import { NotEligiblePanel } from '../steps/StepDetails';
 import { BaselineBadge, IdChip, LoadError, Notice, StatusBadge, errorText, fmtIST } from '@/components/adaptiveAssessment/evalUi';
 
 const VISIBILITY: Record<ModuleAssessmentListItem['visibility'], string> = {
@@ -53,14 +52,6 @@ export function ListScreen({ moduleId, orgId, canEdit, onNew, onOpen, onSubmissi
   if (list.error) return <LoadError error={list.error} onRetry={() => list.refetch()} />;
   const rows = list.data?.assessments ?? [];
 
-  if (!rows.length && eligibility.data && !eligibility.data.eligible) {
-    return (
-      <div className="px-6 py-5">
-        <h2 className="m-0 mb-4 text-xl font-bold">Adaptive Assessment</h2>
-        <NotEligiblePanel eligibility={eligibility.data} loading={eligibility.isLoading} onRetry={eligibility.refetch} />
-      </div>
-    );
-  }
 
   const superseded = rows.find((r) => r.savedByMe && r.supersededBy && r.supersededBy.savedBy.id !== r.savedBy.id);
   const gap = superseded?.supersededBy ? minutesBetween(superseded.savedAt, superseded.supersededBy.savedAt) : null;

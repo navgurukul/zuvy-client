@@ -3,7 +3,7 @@ import { Check, ChevronLeft } from 'lucide-react';
 import { AdaptiveAssessment } from '@/hooks/adaptiveAssessmentEval/types';
 import { BaselineBadge, IdChip, StatusBadge } from '@/components/adaptiveAssessment/evalUi';
 
-export const STEPS = ['Details', 'Topics & Level signal', 'Build pool', 'Review', 'Settings', 'Publish'];
+export const STEPS = ['Details', 'Topics', 'Build pool', 'Review', 'Settings', 'Publish'];
 
 /** Whether wizard step i (1 to 6) can be opened for this assessment. */
 export function stepReachable(A: AdaptiveAssessment | null, i: number): boolean {

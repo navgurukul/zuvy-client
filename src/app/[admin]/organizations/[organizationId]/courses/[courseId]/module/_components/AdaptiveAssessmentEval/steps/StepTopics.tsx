@@ -2,15 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation';
 import { AlertCircle, AlertTriangle, Check, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from '@/components/ui/use-toast';
 import { useGetTopicsWithDifficultyEval } from '@/hooks/adaptiveAssessmentEval/useGetTopicsWithDifficultyEval';
-import { useGetGradedChaptersEval } from '@/hooks/adaptiveAssessmentEval/useGetGradedChaptersEval';
 import { useProposeDistributionEval } from '@/hooks/adaptiveAssessmentEval/useProposeDistributionEval';
 import { useCheckDistributionEval } from '@/hooks/adaptiveAssessmentEval/useCheckDistributionEval';
 import { useSaveBlueprintEval } from '@/hooks/adaptiveAssessmentEval/useSaveBlueprintEval';
 import {
-  ChapterType,
   Difficulty,
   DistributionCheck,
   DistributionRow,
@@ -20,18 +17,10 @@ import {
 } from '@/hooks/adaptiveAssessmentEval/types';
 import { WizardCtx } from '../types';
 import { QuestionDistribution } from '../components/QuestionDistribution';
-import { CARD, CHAPTER_TYPE_LABEL, DIFF_LABEL, Notice, errorText } from '@/components/adaptiveAssessment/evalUi';
+import { CARD, DIFF_LABEL, Notice, errorText } from '@/components/adaptiveAssessment/evalUi';
 
 const toInput = ({ topicId, easy, medium, hard }: DistributionRow) => ({ topicId, easy, medium, hard });
 
-interface SignalRow {
-  chapterId: number;
-  title: string;
-  type: ChapterType;
-  selected: boolean;
-  /** NaN while the box is empty */
-  weightage: number;
-}
 
 function topicErrorText(e: EvalApiError): string {
   if (e.code === 'TOPIC_NOT_FOUND') return 'A selected topic no longer exists. Deselect it and try again.';
@@ -168,71 +157,16 @@ export function StepTopics({ ctx }: { ctx: WizardCtx }) {
     timer.current = setTimeout(() => runCheck(next), 350);
   };
 
-  // ---- Level signal (not for a Baseline) ----
-  const graded = useGetGradedChaptersEval(isBaseline ? null : ctx.moduleId, orgId);
-  const [signal, setSignal] = useState<SignalRow[] | null>(null);
-  const [signalServerError, setSignalServerError] = useState<string | null>(null);
-  const [showSignalProblem, setShowSignalProblem] = useState(false);
-  useEffect(() => {
-    if (signal || !graded.data) return;
-    const saved = new Map(A.levelSignal.map((s) => [s.chapterId, s.weightage]));
-    setSignal(
-      graded.data.chapters.map((c) => ({
-        chapterId: c.chapterId,
-        title: c.title,
-        type: c.type,
-        selected: saved.size ? saved.has(c.chapterId) : c.selected,
-        weightage: saved.size ? saved.get(c.chapterId) ?? NaN : c.selected ? c.weightage : NaN,
-      }))
-    );
-  }, [graded.data, signal, A.levelSignal]);
-
-  const editSignal = (chapterId: number, patch: Partial<SignalRow>) => {
-    setSignalServerError(null);
-    setSignal((cur) => cur && cur.map((s) => (s.chapterId === chapterId ? { ...s, ...patch } : s)));
-  };
-
-  const chosen = (signal ?? []).filter((s) => s.selected);
-  const signalTotal = chosen.reduce((sum, s) => sum + (Number.isFinite(s.weightage) ? s.weightage : 0), 0);
-  const signalProblem = useMemo(() => {
-    if (isBaseline) return null;
-    if (!signal) return graded.error ? `Couldn't load the graded chapters. ${errorText(graded.error)}` : 'Loading the graded chapters…';
-    if (!signal.length) return 'This module has no graded chapters to count toward a level.';
-    if (!chosen.length) return 'Select at least one chapter to count toward a level.';
-    if (chosen.some((s) => !Number.isInteger(s.weightage) || s.weightage < 1 || s.weightage > 100))
-      return 'Each weightage must be a whole number from 1 to 100.';
-    if (signalTotal !== 100) return `Weightage must add up to 100%. It adds up to ${signalTotal}%.`;
-    return null;
-  }, [isBaseline, signal, graded.error, chosen, signalTotal]);
-  // Until the chapters load, the saved signal stands in, so an unchanged signal doesn't look edited.
-  const levelSignal = signal
-    ? chosen.map((s) => ({ chapterId: s.chapterId, weightage: s.weightage }))
-    : A.levelSignal.map(({ chapterId, weightage }) => ({ chapterId, weightage }));
-  const signalBlock = !signal && A.levelSignal.length ? null : signalProblem;
-
   // ---- Saving (PUT blueprint): on Generate Assessment, Generate missing questions, and leaving the step ----
-  const snapshot = (dist: DistributionRow[], sig: { chapterId: number; weightage: number }[]) =>
-    JSON.stringify([
-      dist.map(toInput).sort((x, y) => x.topicId - y.topicId),
-      sig.map((s) => [s.chapterId, s.weightage]).sort((x, y) => x[0] - y[0]),
-    ]);
-  const dirty =
-    snapshot(rows, isBaseline ? [] : levelSignal) !== snapshot(A.distribution, isBaseline ? [] : A.levelSignal);
+  const snapshot = (dist: DistributionRow[]) => JSON.stringify(dist.map(toInput).sort((x, y) => x.topicId - y.topicId));
+  const dirty = snapshot(rows) !== snapshot(A.distribution);
 
   const save = async (): Promise<SaveBlueprintResponse | null> => {
-    if (signalBlock) {
-      setShowSignalProblem(true);
-      return null;
-    }
     clearTimeout(timer.current);
-    const { data, error } = await saveBlueprint(A.id, {
-      distribution: rows.map(toInput),
-      ...(isBaseline ? {} : { levelSignal }),
-    });
+    const { data, error } = await saveBlueprint(A.id, { distribution: rows.map(toInput) });
     if (error) {
       if (ctx.handleError(error)) return null;
-      if (error.code === 'LEVEL_SIGNAL_INVALID') setSignalServerError(error.message);
-      else setProblem(topicErrorText(error));
+      setProblem(topicErrorText(error));
       return null;
     }
     ++seq.current; // the saved check is the freshest
@@ -243,11 +177,9 @@ export function StepTopics({ ctx }: { ctx: WizardCtx }) {
     return data;
   };
 
-  // Leaving keeps the edits. A table with no topics has nothing to keep, and with no level signal to send
-  // (chapters never loaded, none saved) it can't be saved, so leaving must not trap the user here.
+  // Leaving keeps the edits. A table with no topics has nothing to keep.
   const leave = async () => {
     if (!rows.length || !dirty) return true;
-    if (!isBaseline && !signal && !A.levelSignal.length) return true;
     return !!(await save());
   };
   const leaveRef = useRef(leave);
@@ -285,7 +217,7 @@ export function StepTopics({ ctx }: { ctx: WizardCtx }) {
     ...rows.filter((r) => !chips.some((t) => t.id === r.topicId)).map((r) => ({ id: r.topicId, name: r.topicName, total: 0 })),
   ];
   const emptySelected = chipList.filter((t) => selected.includes(t.id) && t.total === 0);
-  const canBuild = !!check?.canBuild && !signalBlock && !busy;
+  const canBuild = !!check?.canBuild && !busy;
   const buildHint = !rows.length
     ? 'Select at least one topic.'
     : !check
@@ -294,7 +226,7 @@ export function StepTopics({ ctx }: { ctx: WizardCtx }) {
         ? `Each set must have exactly ${check.questionsPerSet} questions.`
         : check.totalShort > 0
           ? `Resolve the ${check.totalShort}-question shortage to continue.`
-          : signalBlock;
+          : null;
 
   return (
     <div className="flex flex-col gap-5">
@@ -440,75 +372,6 @@ export function StepTopics({ ctx }: { ctx: WizardCtx }) {
         onReset={() => propose(rows.map((r) => r.topicId))}
       />
 
-      {/* Level signal */}
-      {!isBaseline && (
-        <div className={CARD}>
-          <h4 className="m-0 mb-1 text-base font-bold">Level signal</h4>
-          <p className="m-0 mb-4 text-[13px] text-muted-foreground">
-            Each student gets one of the 6 sets (A+, A, B, C, D, E) from their results <b>in this module</b>. Students with
-            no results in this module get <b>Set C</b>.
-          </p>
-          <div className="mb-1 text-sm font-semibold">Count these chapters toward a student&apos;s level</div>
-          <p className="m-0 mb-3 text-xs text-muted-foreground">
-            We&apos;ve selected the latest 3 graded chapters in this module. Weightage must add up to 100%.
-          </p>
-          {!signal ? (
-            graded.error ? (
-              <Notice
-                tone="error"
-                action={
-                  <button type="button" onClick={() => graded.refetch()} className="font-semibold text-primary">
-                    Retry
-                  </button>
-                }
-              >
-                Couldn&apos;t load the graded chapters. {errorText(graded.error)}
-              </Notice>
-            ) : (
-              <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
-                <Loader2 size={14} className="animate-spin" /> Loading chapters…
-              </div>
-            )
-          ) : signal.length === 0 ? (
-            <p className="m-0 text-[13px] text-muted-foreground">This module has no graded chapters.</p>
-          ) : (
-            <div className="divide-y divide-border rounded-lg border border-border">
-              {signal.map((s) => (
-                <label key={s.chapterId} className="flex items-center gap-3 px-4 py-3">
-                  <Checkbox
-                    checked={s.selected}
-                    onCheckedChange={(v) => editSignal(s.chapterId, { selected: !!v })}
-                    aria-label={`Count ${s.title}`}
-                  />
-                  <span className="flex-1 text-sm">
-                    {s.title} <span className="text-muted-foreground">· {CHAPTER_TYPE_LABEL[s.type]}</span>
-                  </span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    step={1}
-                    disabled={!s.selected}
-                    aria-label={`Weightage for ${s.title}`}
-                    value={Number.isFinite(s.weightage) ? s.weightage : ''}
-                    onChange={(e) => editSignal(s.chapterId, { weightage: e.target.value === '' ? NaN : Number(e.target.value) })}
-                    className="w-[70px] rounded-md border border-border bg-card px-2 py-1.5 text-right text-sm disabled:opacity-50"
-                  />
-                  <span className="text-sm text-muted-foreground">%</span>
-                </label>
-              ))}
-            </div>
-          )}
-          {signal && signal.length > 0 && (
-            <p className={`m-0 mt-2 text-xs ${signalTotal === 100 ? 'text-green-700 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
-              Total {signalTotal}%
-            </p>
-          )}
-          {(signalServerError || (showSignalProblem && signalProblem && signal)) && (
-            <p className="m-0 mt-1 text-xs text-red-600 dark:text-red-400">{signalServerError || signalProblem}</p>
-          )}
-        </div>
-      )}
 
       <div className="flex items-start justify-between">
         <Button variant="outline" onClick={() => ctx.goTo(1)} disabled={saving}>
