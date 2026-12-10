@@ -231,7 +231,7 @@ export default function AdaptiveAssessmentAttemptPage() {
     const lastAt: Partial<Record<ViolationType, number>> = {}
     const report = async (type: ViolationType) => {
       const now = Date.now()
-      if (now - (lastAt[type] ?? 0) < 1000) return // blur and visibilitychange fire together for one switch
+      if (now - (lastAt[type] ?? 0) < 1000) return // one count per burst of events
       lastAt[type] = now
       await flushDirty() // in case this one submits the attempt
       const { data, error } = await reportViolation(assessmentId, { type })
@@ -247,8 +247,17 @@ export default function AdaptiveAssessmentAttemptPage() {
         finish(false)
       }
     }
-    const onVisibility = () => document.hidden && report('tab_change')
-    const onBlur = () => report('tab_change')
+    // One count per trip away: blur and visibilitychange both fire for one switch, sometimes seconds apart.
+    let away = document.hidden || !document.hasFocus()
+    const onLeave = () => {
+      if (away) return
+      away = true
+      report('tab_change')
+    }
+    const onBack = () => {
+      if (!document.hidden && document.hasFocus()) away = false
+    }
+    const onVisibility = () => (document.hidden ? onLeave() : onBack())
     const onClipboard = (e: Event) => {
       e.preventDefault()
       report('copy_paste')
@@ -256,12 +265,14 @@ export default function AdaptiveAssessmentAttemptPage() {
     const clipboardEvents = ['copy', 'cut', 'paste']
     if (tabChange) {
       document.addEventListener('visibilitychange', onVisibility)
-      window.addEventListener('blur', onBlur)
+      window.addEventListener('blur', onLeave)
+      window.addEventListener('focus', onBack)
     }
     if (copyPaste) clipboardEvents.forEach((t) => document.addEventListener(t, onClipboard, true))
     return () => {
       document.removeEventListener('visibilitychange', onVisibility)
-      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('blur', onLeave)
+      window.removeEventListener('focus', onBack)
       clipboardEvents.forEach((t) => document.removeEventListener(t, onClipboard, true))
     }
   }, [phase, attempt, assessmentId, reportViolation, flushDirty, onAttemptError, finish])
