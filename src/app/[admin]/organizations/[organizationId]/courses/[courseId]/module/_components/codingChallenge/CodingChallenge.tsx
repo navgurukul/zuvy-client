@@ -32,6 +32,9 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import {CodingChallengeSkeleton} from '@/app/[admin]/organizations/[organizationId]/courses/[courseId]/_components/adminSkeleton'
 import PermissionAlert from '@/app/_components/PermissionAlert'
+import NoTestCasesBadge from '@/app/[admin]/organizations/[organizationId]/resource/_components/NoTestCasesBadge'
+import { hasNoTestCasesYet } from '@/utils/codingQuestion'
+import { NO_TEST_CASES_PICKER_HINT } from '@/utils/adminConstants'
 
 let tagsRequest: Promise<any[]> | null = null
 
@@ -374,6 +377,10 @@ useEffect(() => {
                                             (tag: any) =>
                                                 tag.id == question.tagId
                                         )
+                                        // A question with no test cases yet cannot be added.
+                                        const noTestCases =
+                                            hasNoTestCasesYet(question)
+                                        const canAdd = canEdit && !noTestCases
                                         return (
                                             <div
                                                 key={question.id}
@@ -390,6 +397,13 @@ useEffect(() => {
                                                             </h2>
 
                                                             <div className="flex items-center gap-2">
+                                                                {noTestCases && (
+                                                                    <NoTestCasesBadge
+                                                                        title={
+                                                                            NO_TEST_CASES_PICKER_HINT
+                                                                        }
+                                                                    />
+                                                                )}
                                                                 <span className="text-sm text-[#518672] bg-[#DCE7E3] dark:bg-gray-600 py-1 rounded-2xl px-2">
                                                                     {
                                                                         selectedTagName[0]
@@ -443,15 +457,23 @@ useEffect(() => {
                                                                     ) : (
                                                                         <PlusCircle
                                                                             onClick={() => {
-                                                                                if (!canEdit) return
+                                                                                if (!canAdd) return
                                                                                 setSelectedQuestions(
                                                                                     [
                                                                                         question,
                                                                                     ]
                                                                                 )
                                                                             }}
+                                                                            aria-disabled={
+                                                                                !canAdd
+                                                                            }
+                                                                            aria-label={
+                                                                                noTestCases
+                                                                                    ? NO_TEST_CASES_PICKER_HINT
+                                                                                    : 'Add this question'
+                                                                            }
                                                                             className={`text-primary ${
-                                                                                canEdit
+                                                                                canAdd
                                                                                     ? 'cursor-pointer'
                                                                                     : 'opacity-40 cursor-not-allowed'
                                                                             }`}
