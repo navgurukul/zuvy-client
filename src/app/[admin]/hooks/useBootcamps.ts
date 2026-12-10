@@ -158,9 +158,9 @@ export function useBootcamps({
                     lastKeyRef.current = key
                 }
             } finally {
-                if (inFlightKeyRef.current === key) inFlightKeyRef.current = ''
-                // Only the latest request ends the loading state
+                // Only the latest request clears the in-flight key and ends the loading state
                 if (abortRef.current === ctrl) {
+                    if (inFlightKeyRef.current === key) inFlightKeyRef.current = ''
                     abortRef.current = null
                     setLoading(false)
                 }
@@ -186,6 +186,10 @@ export function useBootcamps({
     useEffect(() => {
         return () => {
             abortRef.current?.abort()
+            // The aborted request never finishes, so forget its key: otherwise a remount
+            // (React Strict Mode in `next dev` mounts twice) skips the fetch and shows no bootcamps.
+            inFlightKeyRef.current = ''
+            lastKeyRef.current = ''
         }
     }, [])
 
