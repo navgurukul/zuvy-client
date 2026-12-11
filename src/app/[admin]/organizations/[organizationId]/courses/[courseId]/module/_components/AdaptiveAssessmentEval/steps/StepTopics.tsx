@@ -217,7 +217,10 @@ export function StepTopics({ ctx }: { ctx: WizardCtx }) {
     ...rows.filter((r) => !chips.some((t) => t.id === r.topicId)).map((r) => ({ id: r.topicId, name: r.topicName, total: 0 })),
   ];
   const emptySelected = chipList.filter((t) => selected.includes(t.id) && t.total === 0);
-  const canBuild = !!check?.canBuild && !busy;
+  // Only a propose blocks the buttons: a background re-check (window focus) would swallow the click that
+  // focused the window, and save() checks again anyway.
+  const proposing = busy === 'propose';
+  const canBuild = !!check?.canBuild && !proposing;
   const buildHint = !rows.length
     ? 'Select at least one topic.'
     : !check
@@ -347,7 +350,7 @@ export function StepTopics({ ctx }: { ctx: WizardCtx }) {
                 ))}
               </ul>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <Button onClick={generateMissing} disabled={saving || ctx.generating || !!busy}>
+                <Button onClick={generateMissing} disabled={saving || ctx.generating || proposing}>
                   {saving ? <Loader2 size={15} className="mr-2 animate-spin" /> : <Sparkles size={15} className="mr-2" />}
                   {ctx.generating ? 'Generating questions…' : 'Generate missing questions'}
                 </Button>
