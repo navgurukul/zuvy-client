@@ -160,6 +160,16 @@ function Chapter() {
         lastOrderRef.current = moduleChapters.map((item: any) => item.chapterId)
     }, [moduleLoading, fetchedModuleName, permissions, moduleChapters, chapter_id, moduleID, setModuleName, setChapterData, setModuleData, setTopicId, setChapterContent, setActiveChapter, refetch])
 
+    // Store is global: clear this module's chapters/topic/content on leave, or the next module's page reuses them
+    useEffect(() => {
+        return () => {
+            setChapterData([])
+            setModuleData([])
+            setChapterContent(null)
+            getTopicId.setState({ topicId: null })
+        }
+    }, [moduleID, setChapterData, setModuleData, setChapterContent])
+
     // Update active chapter when chapter data changes
     useEffect(() => {
         if (chapterData.length > 0) {
