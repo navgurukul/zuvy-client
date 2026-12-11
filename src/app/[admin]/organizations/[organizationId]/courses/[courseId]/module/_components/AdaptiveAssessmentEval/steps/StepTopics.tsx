@@ -50,8 +50,10 @@ export function StepTopics({ ctx }: { ctx: WizardCtx }) {
   }, [topicsQ.data]);
 
   // ---- The table ----
-  const [selected, setSelected] = useState<number[]>(() => A.distribution.map((r) => r.topicId));
-  const [rows, setRows] = useState<DistributionRow[]>(A.distribution);
+  // Restore the saved topics only once the sets have been built ("stale" = built, then edited); before that, start empty.
+  const saved = A.pool.status === 'not_built' ? [] : A.distribution;
+  const [selected, setSelected] = useState<number[]>(() => saved.map((r) => r.topicId));
+  const [rows, setRows] = useState<DistributionRow[]>(saved);
   const [check, setCheck] = useState<DistributionCheck | null>(null);
   const [busy, setBusy] = useState<'propose' | 'check' | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -157,10 +159,8 @@ export function StepTopics({ ctx }: { ctx: WizardCtx }) {
     timer.current = setTimeout(() => runCheck(next), 350);
   };
 
-  // ---- Saving (PUT blueprint): on Generate Assessment, Generate missing questions, and leaving the step ----
-  const snapshot = (dist: DistributionRow[]) => JSON.stringify(dist.map(toInput).sort((x, y) => x.topicId - y.topicId));
-  const dirty = snapshot(rows) !== snapshot(A.distribution);
-
+  // ---- Saving (PUT blueprint): only on Generate Assessment and Generate missing questions. Leaving the step
+  // doesn't save, so coming back starts from the last generate, not from whatever was picked before leaving. ----
   const save = async (): Promise<SaveBlueprintResponse | null> => {
     clearTimeout(timer.current);
     const { data, error } = await saveBlueprint(A.id, { distribution: rows.map(toInput) });
@@ -176,19 +176,6 @@ export function StepTopics({ ctx }: { ctx: WizardCtx }) {
     ctx.setAssessment(data.assessment);
     return data;
   };
-
-  // Leaving keeps the edits. A table with no topics has nothing to keep.
-  const leave = async () => {
-    if (!rows.length || !dirty) return true;
-    return !!(await save());
-  };
-  const leaveRef = useRef(leave);
-  leaveRef.current = leave;
-  useEffect(() => {
-    const setLeave = ctxRef.current.setLeave;
-    setLeave(() => leaveRef.current());
-    return () => setLeave(null);
-  }, []);
 
   const generateAssessment = async () => {
     const res = await save();
@@ -235,8 +222,7 @@ export function StepTopics({ ctx }: { ctx: WizardCtx }) {
     <div className="flex flex-col gap-5">
       {A.questionsAddedSinceSave > 0 && (
         <Notice tone="success" title={`Your draft was restored${check?.canBuild ? ', and the shortage is covered' : ''}`}>
-          Kept as you left it: name, objective, expected outcome, {A.questionsPerSet} MCQs per set, and your distribution
-          edits. {A.questionsAddedSinceSave} new question{A.questionsAddedSinceSave === 1 ? ' is' : 's are'} now available.
+          Kept as you left it: name, objective, expected outcome, and {A.questionsPerSet} MCQs per set. {A.questionsAddedSinceSave} new question{A.questionsAddedSinceSave === 1 ? ' is' : 's are'} now available.
         </Notice>
       )}
 
