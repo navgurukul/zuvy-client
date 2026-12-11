@@ -200,12 +200,14 @@ export default function AssessmentBuilder({ chapterId, moduleId, canEdit: canEdi
   // ---- AI generation: the badge, and counts fetched again when a generation finishes ----
   const gen = useGetCurrentGenerationRequestEval({ orgId });
   const genStatus = gen.request?.status;
+  // Keyed by id too: a generation that finishes before the first poll is never seen as "generating".
+  const genKey = gen.request ? `${gen.request.id}:${genStatus}` : null;
   const [bankVersion, setBankVersion] = useState(0);
-  const prevGen = useRef(genStatus);
+  const prevGen = useRef(genKey);
   useEffect(() => {
-    if (prevGen.current === 'generating' && genStatus !== 'generating') setBankVersion((v) => v + 1);
-    prevGen.current = genStatus;
-  }, [genStatus]);
+    if (genKey && genKey !== prevGen.current && genStatus !== 'generating') setBankVersion((v) => v + 1);
+    prevGen.current = genKey;
+  }, [genKey, genStatus]);
   const [prefill, setPrefill] = useState<GenerationPrefillRow[] | null>(null);
 
   const ctx = useMemo<WizardCtx | null>(
