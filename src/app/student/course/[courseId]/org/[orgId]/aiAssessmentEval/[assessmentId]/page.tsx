@@ -575,9 +575,8 @@ function ResultView({ assessmentId, onBack, onResume }: { assessmentId: number; 
         </div>
 
         {!data.answersVisible && (
-          <Notice tone="info" title="Correct answers will be shown when the assessment ends">
-            Classmates may still be taking it. Below are the answers you chose.
-          </Notice>
+          <Notice tone="info" title="Correct answers will be revealed once the assessment deadline has passed or the assessment has ended."/>
+         
         )}
 
         <ol className="m-0 list-none space-y-3 p-0">
@@ -598,7 +597,8 @@ function ResultView({ assessmentId, onBack, onResume }: { assessmentId: number; 
                     <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Question {q.position}</span>
                     <div className="flex shrink-0 items-center gap-2">
                       <span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${badgeTone}`}>{badge}</span>
-                      <ExplainButton assessmentId={assessmentId} question={q} />
+                      {/* The explanation names the correct option */}
+                      {data.answersVisible && <ExplainButton assessmentId={assessmentId} question={q} />}
                     </div>
                   </div>
                   <p className="m-0 mb-3 whitespace-pre-wrap text-sm font-medium">{q.question}</p>
