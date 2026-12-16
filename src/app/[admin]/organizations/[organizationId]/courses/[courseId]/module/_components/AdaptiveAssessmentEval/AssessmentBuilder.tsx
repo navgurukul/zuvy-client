@@ -229,6 +229,13 @@ export default function AssessmentBuilder({ chapterId, moduleId, canEdit: canEdi
     [assessment, orgId, moduleId, setAssessment, refresh, goTo, setLeave, handleError, bankVersion, genStatus, goList]
   );
 
+  // "Go back to Assessment Generation". Topic selection that is already open stays as it is: reopening it would
+  // drop the topics picked since the last save.
+  const goToTopics = (id: number) => {
+    if (view.kind !== 'wizard' || assessment?.id !== id) openAssessment(id, 2);
+    else if (view.step !== 2) goTo(2);
+  };
+
   const onPublished = (a: AdaptiveAssessment) => {
     if (a.displayStatus === 'draft') {
       toast({ description: 'Saved as draft. Students don’t see it.', variant: 'success' });
@@ -355,7 +362,7 @@ export default function AssessmentBuilder({ chapterId, moduleId, canEdit: canEdi
   return (
     <div className="h-full w-full overflow-y-auto bg-background">
       {body}
-      <GenerationBadge request={gen.request} orgId={orgId} onChanged={gen.refetch} onGoBack={(a) => openAssessment(a.id, 2)} />
+      <GenerationBadge request={gen.request} orgId={orgId} onChanged={gen.refetch} onGoBack={(a) => goToTopics(a.id)} />
       {assessment && prefill && (
         <GenerateDialog
           open
