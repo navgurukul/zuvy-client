@@ -34,6 +34,9 @@ const VOICE_PATHS: Record<string, string> = {
 }
 const OPFS_DIR = 'piper'
 
+/** The one voice used everywhere in the student area */
+export const TTS_CONFIG = { voiceId: 'en_US-hfc_female-medium', autoPlay: true, enableWasmCache: true }
+
 const CORRUPT_MODEL = /protobuf|no graph|corrupt|checksum|integrity|invalid model|failed to load model/i
 
 /* ---------------------------------------------------------------------------------- */
