@@ -800,6 +800,14 @@ export interface AttemptReview extends AttemptResult {
     questions: ReviewQuestion[];
 }
 
+export interface QuestionExplanation {
+    questionId: number;
+    /** Plain text; names the correct option */
+    explanation: string;
+    /** false when the server generated it for this request, which is slower */
+    cached: boolean;
+}
+
 export interface StudentModuleGrade {
     moduleId: number;
     /** null when nothing is graded yet */

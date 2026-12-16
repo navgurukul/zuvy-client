@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { AlertCircle, AlertTriangle, Check, Loader2, RefreshCw, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -7,7 +8,7 @@ import { useDismissGenerationRequestEval } from '@/hooks/adaptiveAssessmentEval/
 import { useRetryGenerationRequestEval } from '@/hooks/adaptiveAssessmentEval/useRetryGenerationRequestEval';
 import { useGetGenerationRequestEval } from '@/hooks/adaptiveAssessmentEval/useGetGenerationRequestEval';
 import { useGenerateRemainingQuestionsEval } from '@/hooks/adaptiveAssessmentEval/useGenerateRemainingQuestionsEval';
-import { AssessmentRef, EvalResult, GenerationRequestSummary } from '@/hooks/adaptiveAssessmentEval/types';
+import { AssessmentRef, GenerationRequestSummary } from '@/hooks/adaptiveAssessmentEval/types';
 import { DIFF_LABEL, Notice, errorText } from '@/components/adaptiveAssessment/evalUi';
 
 interface Props {
@@ -19,27 +20,59 @@ interface Props {
 }
 
 const COPY = {
-  generating: { title: 'Generating questions with AI', body: 'You can keep working. This stays here until it finishes.' },
+  generating: { title: 'Generating questions with AI', body: "You can keep working. We'll let you know here when it finishes." },
   completed: { title: 'Questions generated', body: 'All requested questions were added to the Question Bank.' },
   completed_with_gaps: { title: 'Generated with gaps', body: "Some questions couldn't be generated. Nothing is hidden — see exactly what's missing." },
   failed: { title: 'Generation failed', body: 'No questions were added. Your assessment draft is still saved.' },
 };
 
 /** The AI generation badge (p15) and its "See what's missing" dialog (p21). Never shown to students. */
-export function GenerationBadge({ request, orgId, onChanged, onGoBack }: Props) {
+export function GenerationBadge({ request, ...props }: Props) {
+  const [closed, setClosed] = useState<GenerationRequestSummary | null>(null);
+  // Closed while generating, it comes back with the result. An older request never takes the place of a closed one.
+  const visible = request && (!closed || request.id > closed.id || (request.id === closed.id && request.status !== closed.status));
+  return (
+    <MotionConfig reducedMotion="user">
+      <AnimatePresence>{visible && <Badge key="badge" request={request} setClosed={setClosed} {...props} />}</AnimatePresence>
+    </MotionConfig>
+  );
+}
+
+function Badge({
+  request,
+  orgId,
+  onChanged,
+  onGoBack,
+  setClosed,
+}: Props & { request: GenerationRequestSummary; setClosed: (r: GenerationRequestSummary | null) => void }) {
   const { dismissRequest, isLoading: dismissing } = useDismissGenerationRequestEval(orgId);
   const { retryRequest, isLoading: retrying } = useRetryGenerationRequestEval(orgId);
   const [gapsOpen, setGapsOpen] = useState(false);
-  if (!request) return null;
+  const { id, status } = request;
 
-  // Every refusal here (not finished, not failed, not found) means the badge is out of date: say why and fetch it again.
-  const run = async (fn: (id: number) => Promise<EvalResult<unknown>>) => {
-    const { error } = await fn(request.id);
+  // Every refusal here (not failed, not found) means the badge is out of date: say why and fetch it again.
+  const retry = async () => {
+    const { error } = await retryRequest(id);
     if (error) toast({ description: errorText(error), variant: 'destructive' });
     onChanged();
   };
+  // Closes at once and tells the server in the background. The server refuses while generating, so then it only hides.
+  const close = async () => {
+    setGapsOpen(false);
+    setClosed(request);
+    if (status === 'generating' || !request.canDismiss) return;
+    const { error } = await dismissRequest(id);
+    if (error) {
+      setClosed(null);
+      toast({ description: errorText(error), variant: 'destructive' });
+    }
+    onChanged();
+  };
+  const goBack = (a: AssessmentRef) => {
+    close();
+    onGoBack(a);
+  };
 
-  const { status } = request;
   const tone =
     status === 'failed'
       ? 'border-red-300 dark:border-red-500/50'
@@ -59,8 +92,15 @@ export function GenerationBadge({ request, orgId, onChanged, onGoBack }: Props) 
 
   return (
     <>
-      <div role="status" className={`fixed right-6 top-20 z-40 w-[340px] rounded-lg border bg-card p-4 text-left shadow-lg ${tone}`}>
-        <div className="flex gap-3">
+      <motion.div
+        role="status"
+        initial={{ opacity: 0, x: 24 }}
+        animate={{ opacity: 1, x: 0 }}
+        exit={{ opacity: 0, x: 24 }}
+        transition={{ duration: 0.2, ease: 'easeOut' }}
+        className={`fixed right-6 top-20 z-40 w-[340px] rounded-lg border bg-card p-4 text-left shadow-lg transition-colors ${tone}`}
+      >
+        <motion.div key={status} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }} className="flex gap-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted">{icon}</span>
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold">{COPY[status].title}</div>
@@ -71,13 +111,17 @@ export function GenerationBadge({ request, orgId, onChanged, onGoBack }: Props) 
               </div>
             )}
             {status === 'generating' && (
-              <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
-                <div className="h-full w-1/3 animate-pulse rounded-full bg-primary" />
+              <div className="relative mt-2 h-1 overflow-hidden rounded-full bg-muted">
+                <motion.div
+                  className="absolute inset-y-0 w-1/3 rounded-full bg-primary"
+                  animate={{ left: ['-35%', '100%'] }}
+                  transition={{ duration: 1.5, ease: 'easeInOut', repeat: Infinity }}
+                />
               </div>
             )}
             <div className="mt-2 flex flex-wrap gap-2">
               {status === 'completed' && request.startedFromAssessment && (
-                <Button size="sm" onClick={() => onGoBack(request.startedFromAssessment!)}>
+                <Button size="sm" onClick={() => goBack(request.startedFromAssessment!)}>
                   Go back to Assessment Generation
                 </Button>
               )}
@@ -87,29 +131,26 @@ export function GenerationBadge({ request, orgId, onChanged, onGoBack }: Props) 
                 </Button>
               )}
               {status === 'failed' && request.canRetry && (
-                <Button size="sm" onClick={() => run(retryRequest)} disabled={retrying}>
+                <Button size="sm" onClick={retry} disabled={retrying}>
                   <RefreshCw size={13} className={`mr-1.5 ${retrying ? 'animate-spin' : ''}`} /> Retry
                 </Button>
               )}
             </div>
           </div>
-          {request.canDismiss && (
-            <button type="button" aria-label="Close" disabled={dismissing} onClick={() => run(dismissRequest)} className="self-start text-muted-foreground hover:text-foreground">
+          {(status === 'generating' || request.canDismiss) && (
+            <button type="button" aria-label="Close" disabled={dismissing} onClick={close} className="self-start text-muted-foreground hover:text-foreground">
               <X size={15} />
             </button>
           )}
-        </div>
-      </div>
+        </motion.div>
+      </motion.div>
       {gapsOpen && (
         <GapsDialog
-          requestId={request.id}
+          requestId={id}
           orgId={orgId}
           onClose={() => setGapsOpen(false)}
           onChanged={onChanged}
-          onGoBack={(a) => {
-            setGapsOpen(false);
-            onGoBack(a);
-          }}
+          onGoBack={goBack}
         />
       )}
     </>

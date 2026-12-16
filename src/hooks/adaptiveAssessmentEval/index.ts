@@ -27,6 +27,7 @@ export * from "./useGetModuleEligibilityEval";
 export * from "./useGetModuleGradesEval";
 export * from "./useGetQuestionBankEval";
 export * from "./useGetQuestionEval";
+export * from "./useGetQuestionExplanationEval";
 export * from "./useGetStudentAssessmentCardEval";
 export * from "./useGetStudentModuleGradeEval";
 export * from "./useGetSubmissionDetailEval";
