@@ -28,6 +28,7 @@ export function useOrganizationMentorSessionMetrics(
   enabled = true,
   /** Slot start lower bound (ISO 8601), so the counts match the selected date range */
   from?: string,
+  mentorId?: string | number,
 ) {
   const [metrics, setMetrics] = useState<OrganizationMentorSessionMetrics | null>(null)
   const [loading, setLoading] = useState(Boolean(enabled && orgId && bootcampId))
@@ -48,7 +49,7 @@ export function useOrganizationMentorSessionMetrics(
     setError(null)
     try {
       const response = await api.get<MetricsResponse>('/course-admin/mentor-sessions/metrics', {
-        params: { orgId, bootcampId, ...(from ? { from } : {}) },
+        params: { orgId, bootcampId, ...(from ? { from } : {}), ...(mentorId ? { mentorId } : {}) },
       })
       if (request !== latestRequestRef.current) return
       const data = response.data?.data
@@ -76,7 +77,7 @@ export function useOrganizationMentorSessionMetrics(
     } finally {
       if (request === latestRequestRef.current) setLoading(false)
     }
-  }, [orgId, bootcampId, enabled, from])
+  }, [orgId, bootcampId, enabled, from, mentorId])
 
   useEffect(() => { void fetchMetrics() }, [fetchMetrics])
 
