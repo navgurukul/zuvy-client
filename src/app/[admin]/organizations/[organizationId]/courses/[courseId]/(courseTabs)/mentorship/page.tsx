@@ -25,6 +25,7 @@ import { POSITION } from '@/utils/constant'
 import { LiveMentorSessionsSection, type LiveSessionOpening } from '@/app/[admin]/_components/LiveMentorSessionsSection'
 import type { CourseLiveMentorSession } from '@/app/[admin]/hooks/useCourseLiveMentorSessions'
 import { useAdminJoinMentorSession } from '@/app/[admin]/hooks/useAdminJoinMentorSession'
+import { useAdminAnswerReschedule, type RescheduleDecision } from '@/app/[admin]/hooks/useAdminAnswerReschedule'
 import { getCourseData, getUser } from '@/store/store'
 
 function MentorshipPageSkeleton() {
@@ -77,7 +78,62 @@ function getDateRange(preset: string) {
   }
 }
 
+/** The Mentorship tab of a course that can't show bookings: mentorship off, or not shared with Ops */
+function MentorshipOffNotice({ title, body, showSettings }: { title: string; body: string; showSettings: boolean }) {
+  const { organizationId, courseId } = useParams<{ organizationId: string; courseId: string }>()
+  const pathname = usePathname()
+  const settingsHref = `/${pathname.split('/')[1]}/organizations/${organizationId}/courses/${courseId}/settings`
+  return (
+    <main className="space-y-4 pb-10 pt-4 text-left">
+      <section>
+        <h1 className="text-xl font-semibold text-foreground">Mentorship</h1>
+        <p className="mt-1 text-sm text-muted-foreground">See who booked, what&apos;s live right now, and every session recording for this course.</p>
+      </section>
+      <div className="flex min-h-[420px] items-center justify-center">
+        <Card className="w-full max-w-xl border-border shadow-sm">
+          <CardContent className="flex flex-col items-center px-8 py-11 text-center">
+            <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-muted">
+              <UserCheck className="h-7 w-7 text-muted-foreground" aria-hidden="true" />
+            </div>
+            <h2 className="font-heading text-xl font-semibold text-foreground">{title}</h2>
+            <p className="mt-3 max-w-md text-sm leading-6 text-muted-foreground">{body}</p>
+            {showSettings && (
+              <Button asChild className="mt-6">
+                <Link href={settingsHref}><Settings className="mr-2 h-4 w-4" />Go to Settings</Link>
+              </Button>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </main>
+  )
+}
+
 export default function MentorshipPage() {
+  const { courseId } = useParams<{ courseId: string }>()
+  const pathname = usePathname()
+  const { user } = getUser()
+  const { Permissions } = getCourseData()
+  const isOps = pathname.split('/')[1]?.toLowerCase() === 'ops' || user?.rolesList?.[0]?.toLowerCase() === 'ops'
+  // From the course (GET /bootcamp/:id). Admins keep the tab when it's off and see the
+  // notice instead of the bookings, which the server refuses for such a course.
+  const mentorship = getCourseData((state) => state.mentorshipByCourseId[Number(courseId)])
+  const courseLoaded = getCourseData((state) => Number(state.courseData?.id) === Number(courseId))
+  // Not known yet: wait for the course, so an off course never loads the bookings first
+  if (!isOps && mentorship === undefined && !courseLoaded) return <MentorshipPageSkeleton />
+  if (!isOps && mentorship === false) {
+    return (
+      <MentorshipOffNotice
+        title="Mentorship is off for this course"
+        body="Students can't book mentors in this course. Turn on Mentorship in Settings, and bookings, live sessions and recordings will show here."
+        showSettings={Boolean(Permissions?.viewSetting)}
+      />
+    )
+  }
+  return <MentorshipContent />
+}
+
+function MentorshipContent() {
   const { organizationId, courseId } = useParams<{ organizationId: string; courseId: string }>()
   const pathname = usePathname()
   const router = useRouter()
@@ -245,36 +301,25 @@ export default function MentorshipPage() {
     }
   }, [cancelSession, courseId, refetchSessions, refetchLive, refetchMetrics])
 
+  const { answerReschedule, answering } = useAdminAnswerReschedule()
+  const answerRescheduleFor = useCallback(async (booking: MentorshipBooking, decision: RescheduleDecision) => {
+    if (await answerReschedule(courseId, booking.id, decision)) {
+      closeSessionDetails()
+      // The row leaves Action needed (and may move to a new date)
+      await Promise.all([refetchSessions(), refetchMetrics()])
+    }
+  }, [answerReschedule, closeSessionDetails, courseId, refetchSessions, refetchMetrics])
+
   // Full-page skeleton only on the first load; later refetches (date range, cancel) keep the page up
   if ((isAdminRoute || isOpsRoute) && !metrics && (metricsLoading || !metricsError)) return <MentorshipPageSkeleton />
 
   if (isOpsRoute && metrics && metrics.viewMentorship !== true) {
-    const settingsHref = `/${pathname.split('/')[1]}/organizations/${organizationId}/courses/${courseId}/settings`
     return (
-      <div className="px-6 py-3">
-        <p className="text-sm text-muted-foreground text-left">No Mentorship tab: mentorship is off for this course.</p>
-        <div className="flex min-h-[420px] items-center justify-center">
-          <Card className="w-full max-w-xl border-border shadow-sm">
-            <CardContent className="flex flex-col items-center px-8 py-11 text-center">
-              <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-green-50">
-                <UserCheck className="h-7 w-7 text-green-800" aria-hidden="true" />
-              </div>
-              <h2 className="font-heading text-xl font-semibold text-foreground">Mentorship isn&apos;t turned on for this course</h2>
-              <p className="mt-3 max-w-md text-sm leading-6 text-muted-foreground">
-                Turn it on in Settings so students can book mentors. Bookings, live sessions and recordings will then appear here.
-              </p>
-              {Permissions?.viewSetting && (
-                <Button asChild className="mt-6">
-                  <Link href={settingsHref}><Settings className="mr-2 h-4 w-4" />Go to Settings</Link>
-                </Button>
-              )}
-              <p className="mt-5 max-w-md text-xs leading-5 text-muted-foreground">
-                Shown when someone opens /mentorship directly. The button appears only with the View Settings permission.
-              </p>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
+      <MentorshipOffNotice
+        title="Mentorship isn't shared with Ops for this course"
+        body="An admin can turn on View Mentorship in the course Settings. Bookings, live sessions and recordings will then show here."
+        showSettings={Boolean(Permissions?.viewSetting)}
+      />
     )
   }
 
@@ -377,6 +422,8 @@ export default function MentorshipPage() {
           setSessionToCancel(cancelDetailsFor(booking))
           closeSessionDetails()
         } : undefined}
+        onAnswerReschedule={canManageSessions ? (booking, decision) => void answerRescheduleFor(booking, decision) : undefined}
+        answeringReschedule={answering}
       />
     </main>
   )

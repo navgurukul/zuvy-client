@@ -55,6 +55,8 @@ interface LiveSessionsResponse {
 export function useLiveMentorSessions(
   orgId?: string | number,
   bootcampId?: string | number,
+  // Ask the server for only the sessions that need attention (needsAttention=true)
+  { needsAttentionOnly = false }: { needsAttentionOnly?: boolean } = {},
 ) {
   const [sessions, setSessions]                     = useState<LiveMentorSession[]>([])
   const [attentionSessions, setAttentionSessions]   = useState<LiveMentorSession[]>([])
@@ -74,8 +76,9 @@ export function useLiveMentorSessions(
     let cancelled = false
     setLoading(true)
 
-    const params: Record<string, number> = { orgId: orgNum }
+    const params: Record<string, number | boolean> = { orgId: orgNum }
     if (bootNum) params.bootcampId = bootNum
+    if (needsAttentionOnly) params.needsAttention = true
     // NOTE: do NOT send summary=true — we need the full sessions array
 
     api.get<LiveSessionsResponse>('/admin/mentor-sessions/live', { params })
@@ -99,7 +102,7 @@ export function useLiveMentorSessions(
       })
 
     return () => { cancelled = true }
-  }, [orgNum, bootNum, tick])
+  }, [orgNum, bootNum, needsAttentionOnly, tick])
 
   const refetch = () => setTick((t) => t + 1)
 

@@ -19,6 +19,7 @@ import type { AdminMentorSession } from '@/app/[admin]/hooks/useAdminMentorSessi
 import { useLiveMentorSessions, type LiveMentorSession } from '@/app/[admin]/hooks/useLiveMentorSessions'
 import { useAdminJoinMentorSession } from '@/app/[admin]/hooks/useAdminJoinMentorSession'
 import { useAdminCancelMentorSession, type AdminSessionCancellationAskedBy } from '@/app/[admin]/hooks/useAdminCancelMentorSession'
+import { useAdminAnswerReschedule, type RescheduleDecision } from '@/app/[admin]/hooks/useAdminAnswerReschedule'
 import { useMentorSessionDetails } from '@/app/[admin]/hooks/useMentorSessionDetails'
 import { LiveMentorSessionsSection } from '@/app/[admin]/_components/LiveMentorSessionsSection'
 import { CancelMentorSessionDialog, type CancelSessionDetails } from '@/app/[admin]/organizations/[organizationId]/courses/[courseId]/(courseTabs)/mentorship/_components/CancelMentorSessionDialog'
@@ -432,6 +433,15 @@ export default function OrganizationMentorshipPage() {
       await Promise.all([refetchSessions(), refetchLive(), refetchAllCoursesOverview(), refetchFilteredOverview()])
     }
   }, [sessionToCancel, cancelSession, refetchSessions, refetchLive, refetchAllCoursesOverview, refetchFilteredOverview])
+
+  const { answerReschedule, answering } = useAdminAnswerReschedule()
+  const answerRescheduleFor = useCallback(async (booking: MentorshipBooking, decision: RescheduleDecision) => {
+    if (!sessionToView) return
+    if (await answerReschedule(sessionToView.bootcampId, booking.id, decision)) {
+      closeSessionDetails()
+      await Promise.all([refetchSessions(), refetchAllCoursesOverview(), refetchFilteredOverview()])
+    }
+  }, [sessionToView, answerReschedule, closeSessionDetails, refetchSessions, refetchAllCoursesOverview, refetchFilteredOverview])
 
   // ── Derived ────────────────────────��────────────────────────────────────────
 
@@ -866,6 +876,8 @@ export default function OrganizationMentorshipPage() {
           })
           closeSessionDetails()
         }}
+        onAnswerReschedule={(booking, decision) => void answerRescheduleFor(booking, decision)}
+        answeringReschedule={answering}
       />
     </main>
   )

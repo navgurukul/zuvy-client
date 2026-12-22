@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import type { OrganizationMentorSession } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
 import { getMentorSessionAttendanceLabel } from '@/utils/mentorSessionAttendance'
 
-export type MentorshipBookingStatus = 'Completed' | 'Missed' | 'Cancelled' | 'Upcoming' | 'In progress'
+export type MentorshipBookingStatus = 'Completed' | 'Missed' | 'Cancelled' | 'Upcoming' | 'In progress' | 'Action needed'
 
 export type MentorshipBooking = {
   id: number
@@ -39,7 +39,8 @@ export function toMentorshipBooking(session: OrganizationMentorSession): Mentors
   const date = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(slotStart)
   const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
   const state = `${session.lifecycleState} ${session.status}`.toUpperCase()
-  const status: MentorshipBooking['status'] = state.includes('COMPLET') ? 'Completed' : state.includes('MISSED') || state.includes('NO_SHOW') ? 'Missed' : state.includes('CANCEL') ? 'Cancelled' : state.includes('PROGRESS') || state.includes('LIVE') ? 'In progress' : 'Upcoming'
+  // A pending reschedule request (server sessionStatus) waits for an answer
+  const status: MentorshipBooking['status'] = session.sessionStatus === 'action_needed' ? 'Action needed' : state.includes('COMPLET') ? 'Completed' : state.includes('MISSED') || state.includes('NO_SHOW') ? 'Missed' : state.includes('CANCEL') ? 'Cancelled' : state.includes('PROGRESS') || state.includes('LIVE') ? 'In progress' : 'Upcoming'
   const attendance = getMentorSessionAttendanceLabel(session)
   return {
     id: session.bookingId,
@@ -72,6 +73,7 @@ const statusStyle: Record<MentorshipBookingStatus, string> = {
   Cancelled: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
   Upcoming: 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300',
   'In progress': 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
+  'Action needed': 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
 }
 
 /*
