@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/dialog'
 import type { MentorSessionFeedback } from '@/app/[admin]/hooks/useOrganizationMentorSessions'
 import type { MentorSessionTimelineEvent } from '@/app/[admin]/hooks/useMentorSessionDetails'
+import type { RescheduleDecision } from '@/app/[admin]/hooks/useAdminAnswerReschedule'
 import type { MentorshipBooking } from './columns'
 
 type Props = {
@@ -31,6 +32,10 @@ type Props = {
     onOpenChange: (open: boolean) => void
     /** Left out for view-only users (Ops): no "Cancel session" */
     onCancel?: (booking: MentorshipBooking) => void
+    /** Admin / Super Admin only: answer a pending reschedule request for the mentor */
+    onAnswerReschedule?: (booking: MentorshipBooking, decision: RescheduleDecision) => void
+    /** The answer being sent, if any */
+    answeringReschedule?: RescheduleDecision | null
 }
 
 /** Design tokens for the panel (Session detail sheet) */
@@ -48,8 +53,8 @@ function describeTimelineEvent({ event, metadata }: MentorSessionTimelineEvent):
         case 'BOOKED': return { label: 'Booked by student', tone: 'bg-info' }
         case 'CONFIRMED': return { label: 'Booking confirmed', tone: 'bg-info' }
         case 'RESCHEDULE_REQUESTED': return { label: 'Reschedule requested by student', tone: 'bg-warning' }
-        case 'RESCHEDULE_ACCEPTED': return { label: 'Reschedule accepted by mentor', tone: 'bg-warning' }
-        case 'RESCHEDULE_DECLINED': return { label: 'Reschedule declined by mentor', tone: 'bg-muted-foreground' }
+        case 'RESCHEDULE_ACCEPTED': return { label: 'Reschedule accepted', tone: 'bg-warning' }
+        case 'RESCHEDULE_DECLINED': return { label: 'Reschedule declined', tone: 'bg-muted-foreground' }
         case 'RESCHEDULE_EXPIRED': return { label: 'Reschedule request expired', tone: 'bg-muted-foreground' }
         case 'MEETING_STARTED': return { label: 'Meeting started', tone: 'bg-info' }
         case 'MEETING_ENDED': return { label: 'Meeting ended', tone: 'bg-muted-foreground' }
@@ -137,6 +142,8 @@ export function MentorSessionDetailsPanel({
     open,
     onOpenChange,
     onCancel,
+    onAnswerReschedule,
+    answeringReschedule,
 }: Props) {
     const session = booking?.session
     const timeline = useMemo(() => {
@@ -208,7 +215,9 @@ export function MentorSessionDetailsPanel({
             ? 'bg-success/10 text-success-dark'
             : booking.status === 'Upcoming'
               ? 'bg-info/10 text-info-dark'
-              : 'bg-muted text-foreground'
+              : booking.status === 'Action needed'
+                ? 'bg-warning/10 text-warning-dark'
+                : 'bg-muted text-foreground'
     const attendanceTone =
         booking.attendance === 'Both joined'
             ? 'bg-success/10 text-success-dark'
@@ -329,6 +338,50 @@ export function MentorSessionDetailsPanel({
                         </div>
                     ))}
                 </div>
+
+                {session.reschedule && (
+                    <section aria-label="Reschedule request" className="border-b border-border py-5 text-start">
+                        <h3 className={SECTION_TITLE}>Reschedule request</h3>
+                        <p className={`mt-1 text-[13px] ${MUTED}`}>
+                            The student asked to move this session. It waits for the mentor{onAnswerReschedule ? ', or you can answer for them' : ''}.
+                        </p>
+                        <div className="mt-3 rounded-lg border border-warning/40 bg-warning/5 p-3">
+                            <div className={LABEL}>Proposed time</div>
+                            <div className="mt-0.5 text-sm font-semibold text-foreground">
+                                {session.reschedule.proposedStart && session.reschedule.proposedEnd
+                                    ? `${fullDate(session.reschedule.proposedStart)} · ${time(session.reschedule.proposedStart)}–${time(session.reschedule.proposedEnd)}`
+                                    : 'Not available'}
+                            </div>
+                            {session.reschedule.reason && (
+                                <>
+                                    <div className={`mt-3 ${LABEL}`}>Student&apos;s reason</div>
+                                    <p className="mt-0.5 break-words text-sm text-foreground">{session.reschedule.reason}</p>
+                                </>
+                            )}
+                        </div>
+                        {onAnswerReschedule && (
+                            <div className="mt-3 grid grid-cols-2 gap-2.5">
+                                <Button
+                                    type="button"
+                                    className="h-10 text-sm font-medium"
+                                    disabled={Boolean(answeringReschedule)}
+                                    onClick={() => onAnswerReschedule(booking, 'accept')}
+                                >
+                                    {answeringReschedule === 'accept' ? 'Accepting…' : 'Accept new time'}
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    className="h-10 text-sm font-medium"
+                                    disabled={Boolean(answeringReschedule)}
+                                    onClick={() => onAnswerReschedule(booking, 'decline')}
+                                >
+                                    {answeringReschedule === 'decline' ? 'Declining…' : 'Decline'}
+                                </Button>
+                            </div>
+                        )}
+                    </section>
+                )}
 
                 <section className="border-b border-border py-5">
                     <div className="mb-3 flex items-center justify-between">
@@ -497,7 +550,7 @@ export function MentorSessionDetailsPanel({
                         )}
                 </section>
                 {/* Admins can cancel any session that hasn't ended, including a live one (not shown to the Ops role) */}
-                {onCancel && (booking.status === 'Upcoming' || booking.status === 'In progress') && (
+                {onCancel && (booking.status === 'Upcoming' || booking.status === 'Action needed' || booking.status === 'In progress') && (
                     <div className="border-t border-border pt-5">
                         <Button
                             type="button"

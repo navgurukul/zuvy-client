@@ -4,7 +4,7 @@ import { toast } from '@/components/ui/use-toast';
 import { useRouter, useParams } from 'next/navigation';
 import axios from 'axios';
 import { BootcampSettingsData, UseBootcampSettingsReturn } from './hookType';
-import { getUser } from '@/store/store';
+import { getCourseData, getUser } from '@/store/store';
 
 const useBootcampSettings = (courseId: string): UseBootcampSettingsReturn => {
   const [bootcampSettings, setBootcampSettings] = useState<BootcampSettingsData | null>(null);
@@ -64,6 +64,10 @@ const useBootcampSettings = (courseId: string): UseBootcampSettingsReturn => {
     try {
       await api.put(`/bootcamp/bootcampSetting/${courseId}`, settings);
       setBootcampSettings(settings);
+      // The course tabs and the Mentorship page read this map: follow the new setting now
+      getCourseData.setState((state) => ({
+        mentorshipByCourseId: { ...state.mentorshipByCourseId, [Number(courseId)]: settings.mentorshipEnabled === true },
+      }));
     } catch (err: any) {
       console.error('Error updating bootcamp settings:', err);
       const errorMessage = 'Error updating settings. Please try again.';

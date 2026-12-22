@@ -240,9 +240,9 @@ export default function AttentionPage() {
   const orgId    = organizationId || String(user?.orgId ?? '')
   const backHref = `/${role}/organizations/${orgId}/mentorship`
 
-  // Fetch live sessions — attentionSessions is pre-filtered needsAttention === true
+  // Only the sessions that need attention, filtered by the server
   const { attentionSessions, loading, stale, refetch, serverTime } =
-    useLiveMentorSessions(orgId)
+    useLiveMentorSessions(orgId, undefined, { needsAttentionOnly: true })
 
   // "Updated X s ago" — resets to 0 each time serverTime changes (i.e. after each refresh)
   const [secondsAgo, setSecondsAgo] = useState(0)

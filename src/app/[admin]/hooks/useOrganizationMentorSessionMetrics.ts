@@ -10,6 +10,8 @@ export interface OrganizationMentorSessionMetrics {
   cancelledSessions: number
   scheduledSessions: number
   noShowSessions: number
+  /** Reschedule requests waiting for an answer */
+  actionNeededSessions?: number
   studentNoShows: number
   mentorNoShows: number
   averageMentorRating: number | null

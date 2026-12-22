@@ -43,6 +43,8 @@ export interface OrganizationMentorSession {
   leftAt?: string | null
   nextEligibleDate?: string | null
   rescheduleStatus?: string | null
+  /** Set only while a student's reschedule request waits for an answer (Action needed) */
+  reschedule?: { requestedAt: string | null; reason: string | null; proposedStart: string | null; proposedEnd: string | null } | null
 }
 
 /**
@@ -70,6 +72,7 @@ export interface MentorSessionFilters {
  */
 export const LIFECYCLE_STATE_BY_STATUS: Record<string, string> = {
   Upcoming: 'SCHEDULED',
+  'Action needed': 'RESCHEDULE_PENDING',
   Completed: 'COMPLETED',
   Missed: 'MISSED',
   Cancelled: 'CANCELLED',
