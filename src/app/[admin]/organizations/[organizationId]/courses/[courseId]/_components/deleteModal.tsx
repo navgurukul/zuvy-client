@@ -107,7 +107,7 @@ const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = ({
                                                 value={inputValue}
                                             />
                                             {error && (
-                                                <p className="text-red-600 text-sm mt-2">
+                                                <p className="text-red-600 dark:text-red-400 text-sm mt-2">
                                                     {error}
                                                 </p>
                                             )}

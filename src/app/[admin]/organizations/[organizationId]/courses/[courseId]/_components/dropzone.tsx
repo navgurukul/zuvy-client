@@ -106,12 +106,12 @@ const Dropzone = ({
             </div>
 
             {fileName ? (
-                <div className="flex flex-col items-start mt-5  w-full gap-y-5 border border-gray-300 p-3 rounded-lg ">
+                <div className="flex flex-col items-start mt-5 w-full gap-y-5 border border-border p-3 rounded-lg">
                     <div className="w-full flex items-center justify-between">
                         <h2 className="font-bold text-[1rem]">{fileName}</h2>
                         <X
                             size={20}
-                            className="text-gray-400 cursor-pointer"
+                            className="text-muted-foreground hover:text-foreground cursor-pointer"
                             onClick={removeFile}
                         />
                     </div>
@@ -132,7 +132,7 @@ const Dropzone = ({
             ) : (
                 acceptedFiles === 'text/csv' && (
                     <div className="flex pt-2 justify-between items-center">
-                        <p className="text-gray-400 text-xs">
+                        <p className="text-muted-foreground text-xs">
                             Format for student data:
                             <Link
                                 href="https://www.dropbox.com/scl/fi/jmd558u9uvl6ehtwlfdgj/csvformatted-file.csv?rlkey=zb5jzu52m5i5jcyli02kyfien&dl=1"
