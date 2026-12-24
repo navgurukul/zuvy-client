@@ -154,7 +154,7 @@ export function AssessmentPage(props: AssessmentPageProps) {
 
       {A.displayStatus === 'scheduled' && canEdit && (
         <Notice tone="info" className="mb-4">
-          Until it goes live you can still edit it. Changing the questions per set, the topics table or the level signal sends it
+          Until it goes live you can still edit it. Changing the questions per set, or the topics table sends it
           back to draft, and you&apos;ll need to build the pool and publish again.
         </Notice>
       )}

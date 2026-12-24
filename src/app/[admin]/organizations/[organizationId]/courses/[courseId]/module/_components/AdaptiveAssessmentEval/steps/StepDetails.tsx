@@ -1,9 +1,7 @@
 import React, { useEffect } from 'react';
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { Check, ChevronRight, Loader2, RefreshCw, X } from 'lucide-react';
+import { ChevronRight, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { AdaptiveAssessment, EvalApiError, ModuleEligibility } from '@/hooks/adaptiveAssessmentEval/types';
+import { AdaptiveAssessment, EvalApiError } from '@/hooks/adaptiveAssessmentEval/types';
 import { DETAILS_LIMITS, useDetailsStepEval } from '../useDetailsStepEval';
 import { CARD, Notice } from '@/components/adaptiveAssessment/evalUi';
 
@@ -25,86 +23,6 @@ function FieldMeta({ error, hint, length }: { error?: string; hint?: string; len
   );
 }
 
-/** p1: the module has nothing an adaptive assessment can be built from. */
-export function NotEligiblePanel({
-  eligibility,
-  loading,
-  onRetry,
-}: {
-  eligibility: ModuleEligibility;
-  loading: boolean;
-  onRetry: () => void;
-}) {
-  const pathname = usePathname();
-  const chapterHref = (id: number) =>
-    /\/chapters\/[^/]+$/.test(pathname) ? pathname.replace(/\/chapters\/[^/]+$/, `/chapters/${id}`) : null;
-  const [quizReq, assessmentReq] = [
-    eligibility.requirements.find((r) => r.key === 'quiz_or_coding_chapter'),
-    eligibility.requirements.find((r) => r.key === 'assessment_with_mcq_or_coding'),
-  ];
-  const openEnded = assessmentReq?.chapters.filter((c) => c.onlyOpenEnded) ?? [];
-
-  const Row = ({ met, title, children, action }: { met?: boolean; title: string; children: React.ReactNode; action?: React.ReactNode }) => (
-    <div className="flex items-start justify-between gap-3 rounded-lg border border-border p-4">
-      <div className="flex gap-3">
-        <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${met ? 'bg-green-50 text-green-600' : 'bg-red-50 text-red-500'}`}>
-          {met ? <Check size={13} /> : <X size={13} />}
-        </span>
-        <div>
-          <div className="text-sm font-semibold">{title}</div>
-          <div className="text-[13px] text-muted-foreground">{children}</div>
-        </div>
-      </div>
-      {action}
-    </div>
-  );
-
-  return (
-    <div className="max-w-[760px] space-y-5 text-left">
-      <Notice tone="error" title="You can't create an adaptive assessment in this module yet">
-        Adaptive assessments are built from questions students have already practised in this module. Add one of the
-        chapters below to {eligibility.moduleName}.
-      </Notice>
-      <div className={CARD}>
-        <h4 className="m-0 text-base font-bold">Meet any one of these</h4>
-        <p className="m-0 mb-4 text-[13px] text-muted-foreground">Checked against the chapters in {eligibility.moduleName}</p>
-        <div className="space-y-3">
-          <Row met={quizReq?.met} title="A Quiz or Coding Problem chapter">
-            {quizReq?.chapters.length ? quizReq.chapters.map((c) => c.title).join(', ') : 'None found in this module.'}
-          </Row>
-          <Row
-            met={assessmentReq?.met}
-            title="An Assessment chapter with at least one MCQ or Coding Problem"
-            action={
-              openEnded[0] && chapterHref(openEnded[0].chapterId) ? (
-                <Button variant="outline" size="sm" asChild>
-                  <Link href={chapterHref(openEnded[0].chapterId)!}>Edit {openEnded[0].title}</Link>
-                </Button>
-              ) : null
-            }
-          >
-            {openEnded.length
-              ? openEnded.map((c) => `"${c.title}" only has open-ended questions, so it doesn't count.`).join(' ')
-              : assessmentReq?.met
-                ? assessmentReq.chapters.map((c) => c.title).join(', ')
-                : 'None found in this module.'}
-          </Row>
-        </div>
-      </div>
-      <div className="flex items-center gap-4 text-[13px] text-muted-foreground">
-        Once either requirement is met, you can start the assessment from this page.
-        <button
-          type="button"
-          onClick={onRetry}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 font-semibold text-primary disabled:opacity-60"
-        >
-          <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Check again
-        </button>
-      </div>
-    </div>
-  );
-}
 
 interface StepDetailsProps {
   moduleId: number;
@@ -137,10 +55,6 @@ export function StepDetails({ moduleId, chapterId, orgId, assessment, onSaved, h
     );
   }
 
-  if (details.isBlocked && details.eligibility) {
-    return <NotEligiblePanel eligibility={details.eligibility} loading={details.eligibilityLoading} onRetry={details.retryEligibility} />;
-  }
-
   return (
     <div className="max-w-[760px] space-y-5">
       {isLocked && <Notice tone="info">Editing is locked once an assessment goes live. These details are read-only.</Notice>}
@@ -148,7 +62,7 @@ export function StepDetails({ moduleId, chapterId, orgId, assessment, onSaved, h
       {!isLocked && details.isBaseline && (
         <Notice tone="info" title="This will be the Baseline assessment for this module">
           It&apos;s the first adaptive assessment here, so it&apos;s tagged Baseline automatically. It has one set that every
-          student takes, and no level signal. The tag is only visible to admins and is used for reporting.
+          student takes. The tag is only visible to admins and is used for reporting.
         </Notice>
       )}
 
@@ -274,7 +188,7 @@ export function StepDetails({ moduleId, chapterId, orgId, assessment, onSaved, h
             </>
           ) : (
             <>
-              Next: Topics &amp; Level signal <ChevronRight size={14} className="ml-1" />
+              Next: Topics <ChevronRight size={14} className="ml-1" />
             </>
           )}
         </Button>

@@ -15,12 +15,11 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Loader2, Square, Volume2 } from 'lucide-react'
 import { useTextToSpeech } from 'speech-to-speech'
 import { cleanTextForTTS } from 'speech-to-speech/tts'
-import { cancelPiperDownload, ensurePiperReady, subscribePiperStatus } from './piperInit'
+import { TTS_CONFIG, cancelPiperDownload, ensurePiperReady, subscribePiperStatus } from './piperInit'
+import { STOP_READ_ALOUD_EVENT } from './useSentencePlayer'
 // Side effect: shows toasts for voice download / saved-voice / failure (see the module)
 import './voiceSetupNotice'
 
-const VOICE_ID = 'en_US-hfc_female-medium'
-const TTS_CONFIG = { voiceId: VOICE_ID, autoPlay: true, enableWasmCache: true }
 const MAX_CHARS = 4000
 const PILL_ATTR = 'data-rd-read-aloud-ui'
 
@@ -157,6 +156,12 @@ const SelectionReadAloud = () => {
         setBrowserSpeaking(false)
         setPreparing(false)
     }, [stopSpeaking])
+
+    // Another voice (e.g. a question's explanation) is about to speak
+    useEffect(() => {
+        window.addEventListener(STOP_READ_ALOUD_EVENT, stop)
+        return () => window.removeEventListener(STOP_READ_ALOUD_EVENT, stop)
+    }, [stop])
 
     const speakWithBrowser = useCallback((text: string) => {
         if (!('speechSynthesis' in window)) return

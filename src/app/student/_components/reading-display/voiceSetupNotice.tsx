@@ -179,7 +179,7 @@ export const showVoiceSetupStatus = (status: PiperStatus) => {
     }
 }
 
-// Registered once, when read aloud is first loaded (this module is only imported by it).
+// Registered once, when a Piper voice feature is first loaded (read aloud or explanations).
 // The previous subscription is dropped first so hot reloads in dev don't double the toasts.
 if (typeof window !== 'undefined') {
     const w = window as unknown as { __rdVoiceNoticeUnsub?: () => void }

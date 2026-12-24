@@ -90,8 +90,6 @@ export interface DetailsStepEval {
   eligibilityLoading: boolean;
   eligibilityError: string | null;
   retryEligibility: () => Promise<void>;
-  /** The module has nothing graded and this is a new assessment: show the "can't create" panel */
-  isBlocked: boolean;
   /** This will be (or is) the module's Baseline */
   isBaseline: boolean;
   isLocked: boolean;
@@ -154,7 +152,6 @@ export function useDetailsStepEval({
       : errorText(eligibilityApiError)
     : null;
 
-  const isBlocked = !assessment && eligibility?.eligible === false;
   const isBaseline = assessment ? assessment.isBaseline : !!eligibility?.wouldBeBaseline;
   const isLocked = !!assessment?.locked;
   const willUnschedule =
@@ -198,10 +195,6 @@ export function useDetailsStepEval({
     if (Object.keys(validateDetails(a)).length > 0) return false;
 
     if (!assessment) {
-      if (isBlocked) {
-        setFormError("You can't create an adaptive assessment in this module yet.");
-        return false;
-      }
       if (!chapterId || !moduleId) {
         setFormError("This builder isn't attached to a chapter. Reopen it from the module's Adaptive Assessment chapter.");
         return false;
@@ -243,7 +236,7 @@ export function useDetailsStepEval({
       savingRef.current = false;
       setIsSaving(false);
     }
-  }, [assessment, a, isBlocked, chapterId, moduleId, createAssessment, updateDetails, handleError, onSaved]);
+  }, [assessment, a, chapterId, moduleId, createAssessment, updateDetails, handleError, onSaved]);
 
   return {
     a,
@@ -252,7 +245,6 @@ export function useDetailsStepEval({
     eligibilityLoading,
     eligibilityError,
     retryEligibility,
-    isBlocked,
     isBaseline,
     isLocked,
     isSaving,

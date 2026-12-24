@@ -200,12 +200,14 @@ export default function AssessmentBuilder({ chapterId, moduleId, canEdit: canEdi
   // ---- AI generation: the badge, and counts fetched again when a generation finishes ----
   const gen = useGetCurrentGenerationRequestEval({ orgId });
   const genStatus = gen.request?.status;
+  // Keyed by id too: a generation that finishes before the first poll is never seen as "generating".
+  const genKey = gen.request ? `${gen.request.id}:${genStatus}` : null;
   const [bankVersion, setBankVersion] = useState(0);
-  const prevGen = useRef(genStatus);
+  const prevGen = useRef(genKey);
   useEffect(() => {
-    if (prevGen.current === 'generating' && genStatus !== 'generating') setBankVersion((v) => v + 1);
-    prevGen.current = genStatus;
-  }, [genStatus]);
+    if (genKey && genKey !== prevGen.current && genStatus !== 'generating') setBankVersion((v) => v + 1);
+    prevGen.current = genKey;
+  }, [genKey, genStatus]);
   const [prefill, setPrefill] = useState<GenerationPrefillRow[] | null>(null);
 
   const ctx = useMemo<WizardCtx | null>(
@@ -226,6 +228,13 @@ export default function AssessmentBuilder({ chapterId, moduleId, canEdit: canEdi
       },
     [assessment, orgId, moduleId, setAssessment, refresh, goTo, setLeave, handleError, bankVersion, genStatus, goList]
   );
+
+  // "Go back to Assessment Generation". Topic selection that is already open stays as it is: reopening it would
+  // drop the topics picked since the last save.
+  const goToTopics = (id: number) => {
+    if (view.kind !== 'wizard' || assessment?.id !== id) openAssessment(id, 2);
+    else if (view.step !== 2) goTo(2);
+  };
 
   const onPublished = (a: AdaptiveAssessment) => {
     if (a.displayStatus === 'draft') {
@@ -353,7 +362,7 @@ export default function AssessmentBuilder({ chapterId, moduleId, canEdit: canEdi
   return (
     <div className="h-full w-full overflow-y-auto bg-background">
       {body}
-      <GenerationBadge request={gen.request} orgId={orgId} onChanged={gen.refetch} onGoBack={(a) => openAssessment(a.id, 2)} />
+      <GenerationBadge request={gen.request} orgId={orgId} onChanged={gen.refetch} onGoBack={(a) => goToTopics(a.id)} />
       {assessment && prefill && (
         <GenerateDialog
           open
