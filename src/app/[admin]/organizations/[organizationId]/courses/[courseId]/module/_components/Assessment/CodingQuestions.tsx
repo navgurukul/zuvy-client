@@ -4,6 +4,9 @@ import { cn, difficultyBgColor, difficultyColor, ellipsis } from '@/lib/utils'
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area'
 import { Dialog, DialogOverlay, DialogTrigger } from '@/components/ui/dialog'
 import QuestionDescriptionModal from './QuestionDescriptionModal'
+import NoTestCasesBadge from '@/app/[admin]/organizations/[organizationId]/resource/_components/NoTestCasesBadge'
+import { hasNoTestCasesYet } from '@/utils/codingQuestion'
+import { NO_TEST_CASES_PICKER_HINT } from '@/utils/adminConstants'
 import {
     CodingQuestiones,
     codingQuestionProps,
@@ -25,6 +28,8 @@ const CodingQuestions = ({
         >,
         setIsNewQuestionAdded: React.Dispatch<React.SetStateAction<boolean>>
     ) => {
+        // Students could not be judged on a question with no test cases yet.
+        if (hasNoTestCasesYet(question)) return
         if (!selectedQuestions.some((q) => q.id === question.id)) {
             setSelectedQuestions([...selectedQuestions, question])
         }
@@ -39,6 +44,7 @@ const CodingQuestions = ({
                     const tag = tags?.find(
                         (tag: Tag) => tag?.id === question?.tagId
                     )
+                    const noTestCases = hasNoTestCasesYet(question)
                     return (
                         <div
                             key={question.id}
@@ -51,6 +57,13 @@ const CodingQuestions = ({
                                             {ellipsis(question.title, 30)}
                                         </h2>
                                         <div className="flex gap-2 ml-auto">
+                                            {noTestCases && (
+                                                <NoTestCasesBadge
+                                                    title={
+                                                        NO_TEST_CASES_PICKER_HINT
+                                                    }
+                                                />
+                                            )}
                                             {tag && (
                                                 <span className="text-sm text-[#518672] bg-[#DCE7E3] dark:bg-slate-600 rounded-full px-2">
                                                     {tag?.tagName}
@@ -103,7 +116,19 @@ const CodingQuestions = ({
                                                                 setIsNewQuestionAdded
                                                             )
                                                         }}
-                                                        className="text-primary cursor-pointer"
+                                                        aria-disabled={
+                                                            noTestCases
+                                                        }
+                                                        aria-label={
+                                                            noTestCases
+                                                                ? NO_TEST_CASES_PICKER_HINT
+                                                                : 'Add this question'
+                                                        }
+                                                        className={
+                                                            noTestCases
+                                                                ? 'text-primary opacity-40 cursor-not-allowed'
+                                                                : 'text-primary cursor-pointer'
+                                                        }
                                                         size={20}
                                                     />
                                                 )}

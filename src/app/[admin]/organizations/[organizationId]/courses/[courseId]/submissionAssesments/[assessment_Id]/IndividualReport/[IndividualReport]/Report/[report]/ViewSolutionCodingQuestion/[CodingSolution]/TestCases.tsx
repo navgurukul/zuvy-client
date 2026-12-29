@@ -14,6 +14,11 @@ import {
     TestTube2,
 } from 'lucide-react'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { getResultTestView } from '@/utils/codingResult'
+import {
+    RESULT_TEST_DELETED_MESSAGE,
+    RESULT_TEST_HIDDEN_MESSAGE,
+} from '@/utils/constant'
 
 const TestCaseResults = ({ testCases }: any) => {
     const passedTestCases =
@@ -62,6 +67,8 @@ const TestCaseResults = ({ testCases }: any) => {
                                 (testCase: TestCase, index: number) => {
                                     const isPassed =
                                         testCase.status === 'Accepted'
+                                    // Stored values first; the linked test case for older results (see getResultTestView).
+                                    const view = getResultTestView(testCase)
                                     return (
                                         <div
                                             key={index}
@@ -115,74 +122,98 @@ const TestCaseResults = ({ testCases }: any) => {
                                                 </div>
                                             </div>
                                             <div className="space-y-4">
-                                                {/* Inputs */}
-                                                <div>
-                                                    <div className="flex items-center space-x-2 mb-2">
-                                                        <Play
-                                                            size={16}
-                                                            className="text-muted-foreground"
-                                                        />
-                                                        <p className="font-semibold text-foreground">
-                                                            Inputs
-                                                        </p>
-                                                    </div>
-                                                    <div className="bg-muted/50 rounded-lg p-4 border border-border/50 overflow-x-auto">
-                                                        <div className="space-y-2 text-left">
-                                                            {testCase.testCases.inputs.map(
-                                                                (
-                                                                    input: InputPage,
-                                                                    i: number
-                                                                ) => (
-                                                                    <div
-                                                                        key={i}
-                                                                        className="my-1 text-[15px] max-w-full"
-                                                                    >
-                                                                        <div className="bg-gray-100 dark:bg-muted p-2 rounded-md break-all word-break overflow-hidden text-sm font-mono">
-                                                                            {JSON.stringify(
-                                                                                input.parameterValue
-                                                                            )}
-                                                                        </div>
+                                                {view.isHidden ? (
+                                                    <p className="text-sm text-muted-foreground text-left">
+                                                        {RESULT_TEST_HIDDEN_MESSAGE}
+                                                    </p>
+                                                ) : (
+                                                    <>
+                                                        {/* Inputs */}
+                                                        <div>
+                                                            <div className="flex items-center space-x-2 mb-2">
+                                                                <Play
+                                                                    size={16}
+                                                                    className="text-muted-foreground"
+                                                                />
+                                                                <p className="font-semibold text-foreground">
+                                                                    Inputs
+                                                                </p>
+                                                            </div>
+                                                            <div className="bg-muted/50 rounded-lg p-4 border border-border/50 overflow-x-auto">
+                                                                {view.inputText !== null ? (
+                                                                    <pre className="bg-gray-100 dark:bg-muted p-2 rounded-md text-sm font-mono text-left whitespace-pre-wrap break-all">
+                                                                        {view.inputText}
+                                                                    </pre>
+                                                                ) : Array.isArray(view.linkedInputs) ? (
+                                                                    <div className="space-y-2 text-left">
+                                                                        {view.linkedInputs.map(
+                                                                            (
+                                                                                input: InputPage,
+                                                                                i: number
+                                                                            ) => (
+                                                                                <div
+                                                                                    key={i}
+                                                                                    className="my-1 text-[15px] max-w-full"
+                                                                                >
+                                                                                    <div className="bg-gray-100 dark:bg-muted p-2 rounded-md break-all word-break overflow-hidden text-sm font-mono">
+                                                                                        {JSON.stringify(
+                                                                                            input.parameterValue
+                                                                                        )}
+                                                                                    </div>
+                                                                                </div>
+                                                                            )
+                                                                        )}
                                                                     </div>
-                                                                )
-                                                            )}
+                                                                ) : (
+                                                                    <p className="text-sm text-muted-foreground text-left">
+                                                                        {RESULT_TEST_DELETED_MESSAGE}
+                                                                    </p>
+                                                                )}
+                                                            </div>
                                                         </div>
-                                                    </div>
-                                                </div>
 
-                                                {/* Expected Output */}
-                                                <div>
-                                                    <div className="flex items-center space-x-2 mb-2">
-                                                        <CheckCircle2
-                                                            size={16}
-                                                            className="text-muted-foreground"
-                                                        />
-                                                        <p className="font-semibold text-foreground">
-                                                            Expected Output
-                                                        </p>
-                                                    </div>
-                                                    <div className="bg-muted/50 rounded-lg p-4 border border-border/50 font-mono text-sm overflow-x-auto">
-                                                        <div className="bg-gray-100 dark:bg-muted p-2 rounded-md break-all word-break overflow-hidden text-sm font-mono text-left">
-                                                            {testCase.testCases
-                                                                .expectedOutput
-                                                                .parameterType ===
-                                                                'arrayOfnum' ||
-                                                            testCase.testCases
-                                                                .expectedOutput
-                                                                .parameterType ===
-                                                                'jsonType'
-                                                                ? JSON.stringify(
-                                                                      testCase
-                                                                          .testCases
-                                                                          .expectedOutput
-                                                                          .parameterValue
-                                                                  )
-                                                                : testCase
-                                                                      .testCases
-                                                                      .expectedOutput
-                                                                      .parameterValue}
+                                                        {/* Expected Output */}
+                                                        <div>
+                                                            <div className="flex items-center space-x-2 mb-2">
+                                                                <CheckCircle2
+                                                                    size={16}
+                                                                    className="text-muted-foreground"
+                                                                />
+                                                                <p className="font-semibold text-foreground">
+                                                                    Expected Output
+                                                                </p>
+                                                            </div>
+                                                            <div className="bg-muted/50 rounded-lg p-4 border border-border/50 font-mono text-sm overflow-x-auto">
+                                                                {view.expectedText !== null ? (
+                                                                    <pre className="bg-gray-100 dark:bg-muted p-2 rounded-md text-sm font-mono text-left whitespace-pre-wrap break-all">
+                                                                        {view.expectedText}
+                                                                    </pre>
+                                                                ) : view.linkedExpected ? (
+                                                                    <div className="bg-gray-100 dark:bg-muted p-2 rounded-md break-all word-break overflow-hidden text-sm font-mono text-left">
+                                                                        {view.linkedExpected
+                                                                            .parameterType ===
+                                                                            'arrayOfnum' ||
+                                                                        view.linkedExpected
+                                                                            .parameterType ===
+                                                                            'jsonType'
+                                                                            ? JSON.stringify(
+                                                                                  view.linkedExpected
+                                                                                      .parameterValue
+                                                                              )
+                                                                            : String(
+                                                                                  view.linkedExpected
+                                                                                      .parameterValue
+                                                                              )}
+                                                                    </div>
+                                                                ) : (
+                                                                    <p className="font-sans text-sm text-muted-foreground text-left">
+                                                                        {RESULT_TEST_DELETED_MESSAGE}
+                                                                    </p>
+                                                                )}
+                                                            </div>
                                                         </div>
-                                                    </div>
-                                                </div>
+                                                    </>
+                                                )}
 
                                                 {/* Your Output */}
                                                 {testCase.stderr === null && (

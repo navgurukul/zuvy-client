@@ -52,13 +52,18 @@ export interface TestCase {
 }
 
 export interface TestCasesSubmission {
-  stdIn: any;
-  expectedOutput: any;
+  /** The input and expected output it was judged with (plain text; null for hidden tests and older results). */
+  stdIn: string | null;
+  expectedOutput: string | null;
   stdOut: string | undefined;
   stdErr: string | undefined;
   compileOutput: any;
   status: string
-  testCases: TestCase
+  /** The linked test case; null once it was deleted, absent for hidden tests. */
+  testCases?: TestCase | null
+  /** Set for hidden (uploaded) test cases. */
+  hidden?: boolean
+  testSetId?: number | null
   stdout?: string
   stderr?: string
   memory?: string

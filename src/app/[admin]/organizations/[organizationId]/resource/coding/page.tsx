@@ -55,6 +55,8 @@ import {
 import { useSearchWithSuggestions } from '@/utils/useUniversalSearchDynamic'
 import { SearchBox } from '@/utils/searchBox'
 import { CodingProblemsSkeleton } from '@/app/[admin]/organizations/[organizationId]/courses/[courseId]/_components/adminSkeleton'
+import { useTestCasesChannel } from '@/app/[admin]/hooks/useTestCasesChannel'
+import { TEST_CASES_MESSAGE_TYPES } from '@/utils/adminConstants'
 
 const CodingProblems = () => {
     const router = useRouter()
@@ -363,6 +365,13 @@ const CodingProblems = () => {
             setCodingQuestions,
         ]
     )
+
+    // Test cases published in the test-case tab: reload the list so it is up to date.
+    useTestCasesChannel(null, (message) => {
+        if (message.type === TEST_CASES_MESSAGE_TYPES.TESTS_COMMITTED) {
+            fetchCodingQuestions(offset, true)
+        }
+    })
 
     // Fetch data only after URL is initialized
     useEffect(() => {

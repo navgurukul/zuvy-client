@@ -33,10 +33,11 @@ const DialogContent = React.forwardRef<
     React.ElementRef<typeof DialogPrimitive.Content>,
     React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
         preventOutsideClose?: boolean
+        overlayClassName?: string
     }
->(({ className, children, preventOutsideClose = false, ...props }, ref) => (
+>(({ className, children, preventOutsideClose = false, overlayClassName, ...props }, ref) => (
     <DialogPortal>
-        <DialogOverlay />
+        <DialogOverlay className={overlayClassName} />
         <DialogPrimitive.Content
             ref={ref}
             className={cn(

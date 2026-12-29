@@ -1,13 +1,16 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Calendar, Clock, Video } from "lucide-react"
+import { useSearchParams } from "next/navigation"
+import { Calendar, Clock, Loader2, PlayCircle, Video } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import {
   useMyMentorSessions,
+  type MentorSessionCardActions,
+  type MentorSessionDisplayState,
   type MyMentorSession,
   type SessionFilter,
 } from "@/hooks/useMyMentorSessions"
@@ -16,7 +19,16 @@ import { useRescheduleMentorSlotBooking } from "@/hooks/useRescheduleMentorSlotB
 import { useMarkMentorSlotAttendance } from "@/app/[admin]/hooks/useMarkMentorSlotAttendance"
 import { useCompleteMentorSlotSession } from "@/app/[admin]/hooks/useCompleteMentorSlotSession"
 import { useSubmitMentorSlotFeedback } from "@/app/[admin]/hooks/useSubmitMentorSlotFeedback"
-import { useMentorSlotRecording } from "@/hooks/useMentorSlotRecording"
+import { useCancelMentorSlotBooking } from "@/app/student/hooks/useCancelMentorSlotBooking"
+import { useMentorJoinLink } from "@/app/[admin]/hooks/useMentorJoinLink"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { SessionsSkeleton } from "@/app/[admin]/organizations/[organizationId]/courses/[courseId]/_components/adminSkeleton"
 import { toast } from "@/components/ui/use-toast"
 import {
@@ -25,7 +37,17 @@ import {
   isJoinWindowOpen,
 } from "@/utils/sessionDateTime"
 
-type SessionTab = "all" | "upcoming" | "reschedule" | "completed" | "cancelled"
+type SessionTab = "all" | "upcoming" | "ongoing" | "reschedule" | "completed" | "cancelled" | "missed"
+
+const SESSION_TABS: SessionTab[] = ["all", "upcoming", "ongoing", "reschedule", "completed", "cancelled", "missed"]
+
+// Dashboard links open a tab with ?tab=...; "action-needed" is the API's name for the reschedule tab
+const parseTabParam = (value: string | null): SessionTab | null => {
+  if (!value) return null
+  const normalized = value.trim().toLowerCase()
+  if (normalized === "action-needed" || normalized === "actionneeded") return "reschedule"
+  return (SESSION_TABS as string[]).includes(normalized) ? (normalized as SessionTab) : null
+}
 
 const formatDateTime = (value?: string | null) => {
   if (!value) return "-"
@@ -42,6 +64,33 @@ const formatDateTime = (value?: string | null) => {
   })
 }
 
+
+// e.g. "Fri, 6 Nov 2026"
+const formatPanelDate = (value?: string | null) => {
+  if (!value) return "-"
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return "-"
+  const weekday = date.toLocaleDateString("en-GB", { weekday: "short" })
+  const rest = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+  return `${weekday}, ${rest}`
+}
+
+// e.g. "20 Nov"
+const formatDayMonth = (value?: string | null) => {
+  if (!value) return null
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })
+}
+
+// The instructor API sends the mentor's card actions (acceptReschedule, declineReschedule, ...)
+const getMentorActions = (session?: MyMentorSession | null) =>
+  session?.actions as unknown as MentorSessionCardActions | undefined
+
+// ...and the mentor's displayState (UPCOMING | STARTING_SOON | IN_PROGRESS | ACTION_NEEDED | COMPLETED | MISSED | CANCELLED)
+const getMentorDisplayState = (session?: MyMentorSession | null) =>
+  session?.displayState as MentorSessionDisplayState | undefined
+
 const getRescheduleStatus = (session: MyMentorSession) => {
   const maybeSession = session as MyMentorSession & {
     rescheduleStatus?: string | null
@@ -49,6 +98,10 @@ const getRescheduleStatus = (session: MyMentorSession) => {
 
   return maybeSession.rescheduleStatus || ""
 }
+
+// rescheduleStatus keeps "accepted" | "declined" | "expired" after the answer; only "pending" needs the mentor
+const hasPendingRescheduleStatus = (session: MyMentorSession) =>
+  getRescheduleStatus(session).toLowerCase() === "pending"
 
 const isCancelledValue = (value?: string | null) => {
   if (!value) return false
@@ -72,26 +125,39 @@ const isRescheduleValue = (value?: string | null) => {
   return value.toLowerCase().includes("reschedule")
 }
 
+const UPCOMING_BADGE = {
+  label: "Upcoming",
+  className: "border-info/30 bg-info/5 text-info-dark hover:border-info/30 hover:bg-info/5 hover:text-info-dark hover:opacity-100",
+}
+
 const getSessionStatusBadge = (session: MyMentorSession) => {
+  // displayState from GET /instructor/mentor-sessions/my
+  const displayState = getMentorDisplayState(session)
+  if (displayState === "UPCOMING" || displayState === "STARTING_SOON" || displayState === "IN_PROGRESS") {
+    return UPCOMING_BADGE
+  }
+
   const lifecycle = (session.sessionLifecycleState || "").toLowerCase()
   const status = (session.status || "").toLowerCase()
-  const hasReschedule = Boolean(getRescheduleStatus(session))
+  const hasReschedule = displayState
+    ? displayState === "ACTION_NEEDED"
+    : hasPendingRescheduleStatus(session)
 
-  if (isCancelledValue(status) || isCancelledValue(lifecycle)) {
+  if (displayState === "CANCELLED" || isCancelledValue(status) || isCancelledValue(lifecycle)) {
     return {
       label: "Cancelled",
       className: "border-border bg-muted/50 text-muted-foreground hover:border-border hover:bg-muted/50 hover:text-muted-foreground hover:opacity-100",
     }
   }
 
-  if (isMissedValue(status) || isMissedValue(lifecycle)) {
+  if (displayState === "MISSED" || isMissedValue(status) || isMissedValue(lifecycle)) {
     return {
       label: "Missed",
       className: "border-border bg-muted/50 text-muted-foreground hover:border-border hover:bg-muted/50 hover:text-muted-foreground hover:opacity-100",
     }
   }
 
-  if (lifecycle === "completed") {
+  if (displayState === "COMPLETED" || lifecycle === "completed") {
     return {
       label: "Completed",
       className: "border-success/30 bg-success/5 text-success-dark hover:border-success/30 hover:bg-success/5 hover:text-success-dark hover:opacity-100",
@@ -105,18 +171,34 @@ const getSessionStatusBadge = (session: MyMentorSession) => {
     }
   }
 
-  return {
-    label: "Upcoming",
-    className: "border-info/30 bg-info/5 text-info-dark hover:border-info/30 hover:bg-info/5 hover:text-info-dark hover:opacity-100",
-  }
+  return UPCOMING_BADGE
+}
+
+/** Empty state text for a tab with no sessions, when the mentor has sessions in other tabs */
+const EMPTY_TAB_MESSAGE: Record<Exclude<SessionTab, "all">, string> = {
+  upcoming: "No upcoming sessions.",
+  ongoing: "No sessions are happening right now.",
+  reschedule: "No sessions need your action.",
+  completed: "No completed sessions yet.",
+  cancelled: "No cancelled sessions.",
+  missed: "No missed sessions.",
 }
 
 export default function SessionsPage() {
-  const [activeTab, setActiveTab] = useState<SessionTab>("all")
+  const searchParams = useSearchParams()
+  const tabParam = parseTabParam(searchParams.get("tab"))
+  const [activeTab, setActiveTab] = useState<SessionTab>(() => tabParam ?? "all")
+
+  // Follow ?tab= when the URL changes (e.g. a dashboard alert link while this page is open)
+  useEffect(() => {
+    if (tabParam) setActiveTab(tabParam)
+  }, [tabParam])
   const [selectedBookingId, setSelectedBookingId] = useState<number | null>(null)
   // const [joinedAt, setJoinedAt] = useState("")
   // const [leftAt, setLeftAt] = useState("")
   const [nowTimestamp, setNowTimestamp] = useState(() => Date.now())
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
+  const [cancelReason, setCancelReason] = useState("")
 
   const [feedbackDrafts, setFeedbackDrafts] = useState<
     Record<number, { rating: string; notes: string; areasOfImprovement: string }>
@@ -131,14 +213,31 @@ export default function SessionsPage() {
     error,
     refetchMySessions,
     counts,
-  } = useMyMentorSessions(true, "/instructor/mentor-sessions/my", activeTab as SessionFilter)
+    rules,
+  } = useMyMentorSessions(
+    true,
+    "/instructor/mentor-sessions/my",
+    activeTab as SessionFilter,
+    // Upcoming: next session first. Past tabs: latest session first. "All" keeps booking order.
+    activeTab === "all" ? undefined : activeTab === "upcoming" || activeTab === "ongoing" || activeTab === "reschedule" ? "asc" : "desc",
+    activeTab === "all" ? undefined : "start"
+  )
+  // From the backend (GET /instructor/mentor-sessions/my -> rules.noticeHours)
+  const noticeHours = rules?.noticeHours
+  // From the backend; null until the first response arrives
+  const joinOpenMinutes = rules?.joinOpenMinutes ?? null
+  // Cancel reasons need rules.reasonMinLength characters (the backend's rule)
+  const minCancelReasonLength = typeof rules?.reasonMinLength === "number" ? rules.reasonMinLength : null
 
   const summaryCounts = {
     total: Number(counts.total) || 0,
     upcoming: Number(counts.upcoming) || 0,
-    reschedule: Number(counts.reschedule) || 0,
+    // Started and not ended yet (happening now)
+    ongoing: Number(counts.ongoing) || 0,
+    reschedule: Number(counts.actionNeeded ?? counts.reschedule) || 0,
     completed: Number(counts.completed) || 0,
     cancelled: Number(counts.cancelled) || 0,
+    missed: Number(counts.missed) || 0,
   }
 
   const sessions = apiSessions
@@ -168,10 +267,18 @@ export default function SessionsPage() {
     [sessions, selectedBookingId]
   )
 
-  const { recordingUrl: completedRecordingUrl } = useMentorSlotRecording(
-    selectedSession?.id,
-    Boolean(selectedSession && selectedSession.sessionLifecycleState === "COMPLETED"),
-    "instructor"
+  const selectedActions = getMentorActions(selectedSession)
+  // The card's line from the backend ("The recording is ready.", "You can cancel until ...", ...)
+  const selectedMessage = selectedSession?.message?.trim() || ""
+  const isCompletedSession = Boolean(
+    selectedSession &&
+    (getMentorDisplayState(selectedSession) === "COMPLETED" || selectedSession.sessionLifecycleState === "COMPLETED")
+  )
+  const completedRecordingUrl =
+    selectedActions?.viewRecording?.url || selectedSession?.recording?.url || null
+  const canViewRecording = Boolean(
+    completedRecordingUrl &&
+    (selectedSession?.recording?.state === "READY" || selectedActions?.viewRecording?.allowed)
   )
 
   const isReadOnlySession = Boolean(
@@ -185,7 +292,7 @@ export default function SessionsPage() {
   const isUpcomingSession = useMemo(() => {
     if (!selectedSession) return false
     if (activeTab === "upcoming") return true
-    if (activeTab === "completed" || activeTab === "cancelled" || activeTab === "reschedule") return false
+    if (activeTab === "completed" || activeTab === "cancelled" || activeTab === "reschedule" || activeTab === "missed") return false
 
     const isCompletedOrCancelled =
       selectedSession.sessionLifecycleState === "COMPLETED" ||
@@ -202,15 +309,50 @@ export default function SessionsPage() {
   const isRescheduleTab = activeTab === "reschedule"
   const hasRescheduleRequest = Boolean(
     selectedSession &&
-    (getRescheduleStatus(selectedSession) ||
-      isRescheduleValue(selectedSession.status) ||
-      isRescheduleValue(selectedSession.sessionLifecycleState))
+    (getMentorDisplayState(selectedSession)
+      ? getMentorDisplayState(selectedSession) === "ACTION_NEEDED"
+      : hasPendingRescheduleStatus(selectedSession) ||
+        isRescheduleValue(selectedSession.status) ||
+        isRescheduleValue(selectedSession.sessionLifecycleState))
   )
 
-  const canJoinSelectedSession = Boolean(
-    selectedSession?.meetingLink?.trim() &&
-    isJoinWindowOpen(selectedSession?.slotStart, selectedSession?.slotEnd, nowTimestamp)
-  )
+  // With `actions` the backend decides (it knows about Zoom and Google meetings); else the saved link + time window
+  const hasJoinTarget = Boolean(selectedActions?.join || selectedSession?.meetingLink?.trim())
+  const canJoinSelectedSession = selectedActions?.join
+    ? selectedActions.join.allowed
+    : Boolean(
+        selectedSession?.meetingLink?.trim() &&
+        isJoinWindowOpen(selectedSession?.slotStart, selectedSession?.slotEnd, nowTimestamp, {
+          joinOpensAt: selectedSession?.joinOpensAt,
+          joinOpenMinutes,
+        })
+      )
+
+  const { isFetchingJoinLink, getJoinLink } = useMentorJoinLink()
+
+  const handleJoinSession = async () => {
+    if (!selectedSession) return
+    // Open the tab now (inside the click) so pop-up blockers allow it, then point it at the link
+    const joinWindow = window.open("", "_blank")
+    const { data, error: joinError } = await getJoinLink(selectedSession.id)
+    const url = data?.url || data?.joinLink || null
+
+    if (!url) {
+      joinWindow?.close()
+      toast.error({
+        title: "Can't join the session",
+        description: joinError || "Could not get the join link",
+      })
+      return
+    }
+
+    if (joinWindow) {
+      joinWindow.opener = null
+      joinWindow.location.href = url
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer")
+    }
+  }
 
   const selectedDisplayName = selectedSession
     ? selectedSession.studentName || selectedSession.studentUserName || `Student #${selectedSession.studentUserId ?? "-"}`
@@ -221,8 +363,27 @@ export default function SessionsPage() {
     .slice(0, 2)
     .toUpperCase() || "S"
 
-  const selectedCourseLabel =
-    (selectedSession as any)?.courseName || (selectedSession as any)?.moduleName || ""
+  // e.g. "React Bootcamp · Batch A"
+  const selectedCourseLabel = [
+    selectedSession?.student?.bootcampName || (selectedSession as any)?.courseName || (selectedSession as any)?.moduleName,
+    selectedSession?.student?.batchName || (selectedSession as any)?.batchName,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+
+  // Per-session `studentCredits` from GET /instructor/mentor-sessions/my
+  const selectedCredits = selectedSession?.studentCredits ?? null
+  const nextBookingOpensLabel = formatDayMonth(selectedCredits?.nextEligibleDate)
+
+  const isCancelWindowOpen = useMemo(() => {
+    if (selectedActions?.cancel) return selectedActions.cancel.allowed
+    // Older payloads without `actions`: cancel until noticeHours before the start
+    const start = selectedSession?.slotStart ? new Date(selectedSession.slotStart).getTime() : NaN
+    if (Number.isNaN(start)) return false
+    // No rule sent: leave it to the backend, which refuses with its own message
+    if (typeof noticeHours !== "number") return start > nowTimestamp
+    return start - noticeHours * 60 * 60 * 1000 > nowTimestamp
+  }, [selectedActions, selectedSession?.slotStart, noticeHours, nowTimestamp])
 
   const selectedSlotId = selectedSession?.slotAvailabilityId
 
@@ -340,7 +501,7 @@ export default function SessionsPage() {
   const {
     isRescheduling,
     error: rescheduleError,
-    responseData: rescheduleResponse,
+    getLastResponse: getLastRescheduleResponse,
     acceptReschedule,
     declineReschedule,
   } = useRescheduleMentorSlotBooking()
@@ -363,6 +524,7 @@ export default function SessionsPage() {
     isSubmittingFeedback,
     error: feedbackError,
     feedbackData,
+    getLastResponse: getLastFeedbackResponse,
     submitFeedback,
   } = useSubmitMentorSlotFeedback()
 
@@ -380,15 +542,17 @@ export default function SessionsPage() {
 
     const ok = await acceptReschedule(selectedSession.id)
     if (ok) {
+      const response = getLastRescheduleResponse()
       toast.success({
         title: "Reschedule accepted",
         description:
-          (typeof rescheduleResponse?.message === "string" && rescheduleResponse.message) ||
+          (typeof response?.message === "string" && response.message) ||
           "Reschedule request accepted successfully.",
       })
-      await refetchMySessions()
       await refetchSlotDetails()
     }
+    // Refetch on failure too: the request may have expired or been answered elsewhere
+    await refetchMySessions()
   }
 
   const handleDeclineReschedule = async () => {
@@ -396,15 +560,43 @@ export default function SessionsPage() {
 
     const ok = await declineReschedule(selectedSession.id)
     if (ok) {
+      const response = getLastRescheduleResponse()
       toast.success({
         title: "Reschedule declined",
         description:
-          (typeof rescheduleResponse?.message === "string" && rescheduleResponse.message) ||
+          (typeof response?.message === "string" && response.message) ||
           "Reschedule request declined successfully.",
       })
-      await refetchMySessions()
       await refetchSlotDetails()
     }
+    await refetchMySessions()
+  }
+
+  const {
+    isCancelling,
+    error: cancelError,
+    cancelBooking,
+  } = useCancelMentorSlotBooking()
+
+  const handleCancelSession = async () => {
+    if (!selectedSession) return
+    const reason = cancelReason.trim()
+    if (minCancelReasonLength === null || reason.length < minCancelReasonLength) return
+
+    const ok = await cancelBooking(selectedSession.id, reason, "mentor", "instructor")
+    if (ok) {
+      toast.success({
+        title: "Session cancelled",
+        description:
+          selectedSession.usesCredit === false
+            ? "The student has been notified."
+            : "The student has been notified and gets the credit back.",
+      })
+      setCancelDialogOpen(false)
+      setCancelReason("")
+    }
+    // Refetch on failure too, so Cancel follows the server's current answer
+    await refetchMySessions()
   }
 
   const handleCompleteSession = async () => {
@@ -435,10 +627,11 @@ export default function SessionsPage() {
         ...prev,
         [selectedSession.id]: true,
       }))
+      const response = getLastFeedbackResponse()
       toast.success({
         title: "Feedback submitted successfully",
         description:
-          (typeof feedbackData?.message === "string" && feedbackData.message) ||
+          (typeof response?.message === "string" && response.message) ||
           "Your feedback has been submitted successfully.",
       })
       await refetchMySessions()
@@ -455,12 +648,18 @@ export default function SessionsPage() {
   }, [rescheduleError])
 
   const isInitialLoading = loading && sessions.length === 0
-  const showGlobalEmptyState = !loading && sessions.length === 0
+  // The large centred empty state for any empty tab (a failed fetch shows the error instead).
+  // "No sessions yet" only when the mentor has none at all; otherwise it names the tab.
+  const showGlobalEmptyState = !loading && !error && sessions.length === 0
+  const emptyStateMessage =
+    summaryCounts.total === 0 || activeTab === "all"
+      ? "No sessions yet. Sessions will appear here once students book your open slots."
+      : EMPTY_TAB_MESSAGE[activeTab]
 
   return isInitialLoading ? (
     <SessionsSkeleton />
   ) : (
-    <div className="max-w-6xl mx-auto px-6 py-6 space-y-5">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-5">
 
       <div className="mb-4 text-left">
         <h1 className="text-lg font-semibold">Sessions</h1>
@@ -469,7 +668,7 @@ export default function SessionsPage() {
         </p>
       </div>
 
-      <div className="mb-4 flex items-center gap-6  text-sm">
+      <div className="mb-4 flex items-center gap-6 overflow-x-auto whitespace-nowrap text-sm [&>button]:shrink-0">
         <button
           onClick={() => {
             setActiveTab("all")
@@ -502,6 +701,25 @@ export default function SessionsPage() {
             {Number(summaryCounts.upcoming) || 0}
           </span>
           {activeTab === "upcoming" && (
+            <span className="absolute inset-x-0 bottom-0 h-0.5 bg-foreground" />
+          )}
+        </button>
+
+        <button
+          onClick={() => {
+            setActiveTab("ongoing")
+            setSelectedBookingId(null)
+          }}
+          className={`relative flex items-center gap-2 pb-2.5 ${activeTab === "ongoing"
+            ? "font-medium text-foreground"
+            : "font-normal text-muted-foreground hover:text-foreground"
+            }`}
+        >
+          <span>Ongoing</span>
+          <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground">
+            {Number(summaryCounts.ongoing) || 0}
+          </span>
+          {activeTab === "ongoing" && (
             <span className="absolute inset-x-0 bottom-0 h-0.5 bg-foreground" />
           )}
         </button>
@@ -562,6 +780,25 @@ export default function SessionsPage() {
             <span className="absolute inset-x-0 bottom-0 h-0.5 bg-foreground" />
           )}
         </button>
+
+        <button
+          onClick={() => {
+            setActiveTab("missed")
+            setSelectedBookingId(null)
+          }}
+          className={`relative flex items-center gap-2 pb-2.5 ${activeTab === "missed"
+            ? "font-medium text-foreground"
+            : "font-normal text-muted-foreground hover:text-foreground"
+            }`}
+        >
+          <span>Missed</span>
+          <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground">
+            {Number(summaryCounts.missed) || 0}
+          </span>
+          {activeTab === "missed" && (
+            <span className="absolute inset-x-0 bottom-0 h-0.5 bg-foreground" />
+          )}
+        </button>
       </div>
       <div className="border-b border-border"></div>
       {showGlobalEmptyState ? (
@@ -571,14 +808,14 @@ export default function SessionsPage() {
               📋
             </div>
             <p className="text-sm text-gray-400 sm:whitespace-nowrap">
-              No sessions yet. Sessions will appear here once students book your open slots.
+              {emptyStateMessage}
             </p>
           </div>
         </div>
       ) : (
-        <div className="flex h-[720px] overflow-hidden">
-          <div className="flex w-[410px] flex-col border-r border-[#e5e7eb]">
-            <div className="flex-1 space-y-0 overflow-y-auto p-0">
+        <div className="flex flex-col overflow-hidden rounded-xl border border-border bg-card md:h-[600px] md:flex-row">
+          <div className="flex w-full flex-col border-b border-border md:w-[410px] md:border-b-0 md:border-r">
+            <div className="max-h-80 flex-1 space-y-0 overflow-y-auto p-0 md:max-h-none">
               {loading && <p className="text-sm text-muted-foreground">Loading sessions...</p>}
               {!loading && error && <p className="text-sm text-red-500">{error}</p>}
               {!loading && !error && sessions.length === 0 && (
@@ -639,14 +876,15 @@ export default function SessionsPage() {
           <div className="flex-1 overflow-y-auto p-0">
             {selectedSession ? (
               <div className="space-y-0">
-                <div className="p-4 text-left">
-                  <div className="flex items-start justify-between gap-3 border-b pb-4">
+                <div className="p-6 text-left">
+                  {/* Header */}
+                  <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-[#e5efe7] dark:bg-emerald-800/50 text-xs font-semibold text-[#4b6b50] dark:text-emerald-600">
+                      <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full bg-[#e5efe7] dark:bg-emerald-800/50 text-sm font-semibold text-[#4b6b50] dark:text-emerald-600">
                         {selectedInitials}
                       </div>
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-foreground">
+                        <p className="truncate text-base font-semibold text-foreground">
                           {selectedDisplayName}
                         </p>
                         {selectedCourseLabel && (
@@ -662,25 +900,50 @@ export default function SessionsPage() {
                     </Badge>
                   </div>
 
-                  <div className="mt-5 grid grid-cols-2 gap-4 border-b pb-4">
-                    <div>
-                      <p className="text-[11px] font-semibold tracking-wide text-gray-500">DATE</p>
-                      <p className="mt-1 text-sm text-foreground">
-                        {formatDateOnly(selectedSession.slotStart || selectedSession.slotEnd)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-semibold tracking-wide text-gray-500">TIME</p>
-                      <p className="mt-1 text-sm text-foreground">
-                        {formatTimeRange(selectedSession.slotStart, selectedSession.slotEnd)}
-                      </p>
+                  {/* Date & time */}
+                  <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-foreground">
+                    <span>{formatPanelDate(selectedSession.slotStart || selectedSession.slotEnd)}</span>
+                    <span>{formatTimeRange(selectedSession.slotStart, selectedSession.slotEnd)}</span>
+                  </div>
+
+                  {/* Student credits */}
+                  <div className="mt-6">
+                    <p className="text-sm font-semibold text-foreground">Student credits</p>
+                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <div className="rounded-lg border border-border bg-muted/40 px-3 py-2.5">
+                        <p className="text-xs text-muted-foreground">Credits left</p>
+                        <p className="mt-1 text-sm font-semibold text-foreground">
+                          {typeof selectedCredits?.creditsLeft === "number" ? (
+                            <>
+                              {selectedCredits.creditsLeft}
+                              {typeof selectedCredits.creditsAssigned === "number" && (
+                                <span className="text-warning-dark"> of {selectedCredits.creditsAssigned}</span>
+                              )}
+                            </>
+                          ) : (
+                            "—"
+                          )}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-muted/40 px-3 py-2.5">
+                        <p className="text-xs text-muted-foreground">Sessions used</p>
+                        <p className="mt-1 text-sm font-semibold text-foreground">
+                          {typeof selectedCredits?.creditsUsed === "number" ? selectedCredits.creditsUsed : "—"}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-muted/40 px-3 py-2.5">
+                        <p className="text-xs text-muted-foreground">Next booking opens</p>
+                        <p className="mt-1 text-sm font-semibold text-foreground">
+                          {nextBookingOpensLabel || "—"}
+                        </p>
+                      </div>
                     </div>
                   </div>
 
                   {selectedSession && (isCancelledValue(selectedSession.status) || isCancelledValue(selectedSession.sessionLifecycleState)) && (
                     <div className="mt-4 space-y-3  bg-red-50/50 dark:bg-red-900/20 text-left">
                       <p className="text-base font-semibold text-red-950 dark:text-red-400">Cancellation Details</p>
-                      <div className="space-y-2 text-sm text-red-800">
+                      <div className="space-y-2 text-sm text-red-800 dark:text-red-300">
                         {/* {selectedSession.cancelledBy && (
                           <div className="flex gap-2">
                             <span className="font-semibold">Cancelled By:</span>
@@ -703,64 +966,91 @@ export default function SessionsPage() {
                     </div>
                   )}
 
-                  {!isRescheduleTab && !hasRescheduleRequest && selectedSession.sessionLifecycleState !== "COMPLETED" && !isReadOnlySession && selectedSession.meetingLink && !canJoinSelectedSession && (
-                    <p className="text-xs text-muted-foreground pt-4 pb-2">
-                      Join opens 10 min before start
+                  {/* Backend message on read-only cards: "Cancelled by Riya on 26 Oct..." / "Riya didn't join. The session used their credit." */}
+                  {isReadOnlySession && selectedMessage && (
+                    <div className="mt-4 rounded-lg bg-muted/50 px-4 py-3 text-sm text-foreground">
+                      {selectedMessage}
+                    </div>
+                  )}
+
+                  {!isRescheduleTab && !hasRescheduleRequest && selectedSession.sessionLifecycleState !== "COMPLETED" && !isReadOnlySession && hasJoinTarget && !canJoinSelectedSession && joinOpenMinutes !== null &&
+                    (!selectedActions?.join || selectedActions.join.reason === "JOIN_NOT_OPEN") && (
+                    <p className="mt-6 text-xs text-muted-foreground">
+                      Join opens {joinOpenMinutes} min before start
                     </p>
                   )}
 
                   {!isRescheduleTab && !hasRescheduleRequest && selectedSession.sessionLifecycleState !== "COMPLETED" && !isReadOnlySession && (
-                    selectedSession.meetingLink ? (
-                      <Button
-                        type="button"
-                        className="bg-green-700 hover:bg-green-800 mt-4"
-                        asChild={canJoinSelectedSession}
-                        disabled={!canJoinSelectedSession}
-                      >
-                        {canJoinSelectedSession ? (
-                          <a
-                            href={selectedSession.meetingLink}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                    <>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {hasJoinTarget ? (
+                          // Join fetches a fresh host link: GET /instructor/mentor-slots/bookings/:bookingId/join-link
+                          <Button
+                            type="button"
+                            className="bg-green-700 hover:bg-green-800"
+                            onClick={handleJoinSession}
+                            disabled={!canJoinSelectedSession || isFetchingJoinLink}
                           >
-                            <Video size={16} className="mr-2" />
+                            {isFetchingJoinLink && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
                             Join the Session
-                          </a>
+                          </Button>
                         ) : (
-                          <>
-                            <Video size={16} className="mr-2" />
-                            Join the Session
-                          </>
+                          <Button type="button" className="bg-green-700 hover:bg-green-800" disabled>
+                            Join unavailable
+                          </Button>
                         )}
-                      </Button>
-                    ) : (
-                      <Button type="button" className="bg-green-700 hover:bg-green-800" disabled>
-                        <Video size={16} className="mr-2" />
-                        Join unavailable
-                      </Button>
-                    )
+
+                        {isUpcomingSession && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setCancelDialogOpen(true)}
+                            disabled={!isCancelWindowOpen || isCancelling}
+                          >
+                            Cancel session
+                          </Button>
+                        )}
+                      </div>
+
+                      {/* Backend message: "You can cancel until ..." / "This session starts in under 72 hours ..." / "Starts in 5 min." */}
+                      {selectedMessage && !isCompletedSession && (
+                        <div className="mt-3 rounded-lg bg-info/10 px-4 py-3 text-sm text-foreground">
+                          {selectedMessage}
+                        </div>
+                      )}
+                    </>
                   )}
 
-                  {selectedSession.sessionLifecycleState === "COMPLETED" && completedRecordingUrl && (
-                    <a
-                      href={completedRecordingUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center text-sm font-medium text-primary hover:underline"
-                    >
-                      View Recording
-                    </a>
+                  {/* Completed: the recording, as on the student's session card */}
+                  {isCompletedSession && (
+                    canViewRecording && completedRecordingUrl ? (
+                      <Button type="button" variant="outline" asChild className="mt-4 gap-2">
+                        <a href={completedRecordingUrl} target="_blank" rel="noopener noreferrer">
+                          <PlayCircle className="h-4 w-4" />
+                          View Recording
+                        </a>
+                      </Button>
+                    ) : selectedMessage ? (
+                      <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-dashed border-border px-4 py-3 text-sm text-foreground">
+                        <Video className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                        <span>{selectedMessage}</span>
+                      </div>
+                    ) : null
                   )}
                 </div>
                 {(isRescheduleTab || hasRescheduleRequest) && (
                   <div className="space-y-3  px-4 py-0 text-left ">
                     <p className="text-sm font-semibold">Reschedule Request</p>
+                    {/* Backend message: "<Student> asked to move this session to ... Reply by ..., or the session stays as booked." */}
+                    {getMentorDisplayState(selectedSession) === "ACTION_NEEDED" && selectedMessage && (
+                      <p className="rounded-lg bg-warning/10 px-4 py-3 text-sm text-foreground">{selectedMessage}</p>
+                    )}
                     <div className="flex gap-2">
                       <Button
                         type="button"
                         className="bg-green-700 hover:bg-green-800"
                         onClick={handleAcceptReschedule}
-                        disabled={isRescheduling}
+                        disabled={isRescheduling || selectedActions?.acceptReschedule?.allowed === false}
                       >
                         {isRescheduling ? "Please wait..." : "Accept Reschedule"}
                       </Button>
@@ -768,7 +1058,7 @@ export default function SessionsPage() {
                         type="button"
                         variant="outline"
                         onClick={handleDeclineReschedule}
-                        disabled={isRescheduling}
+                        disabled={isRescheduling || selectedActions?.declineReschedule?.allowed === false}
                       >
                         Decline Reschedule
                       </Button>
@@ -788,19 +1078,21 @@ export default function SessionsPage() {
                     </Button>
                     {completeError && <p className="text-sm text-red-500">{completeError}</p>}
                     {completionData?.message && (
-                      <p className="text-sm text-green-700">{completionData.message}</p>
+                      <p className="text-sm text-green-700 dark:text-green-300">{completionData.message}</p>
                     )}
                   </div>
                 )}
 
-                {!isRescheduleTab && !hasRescheduleRequest && !isUpcomingSession && !isReadOnlySession && (
+                {/* The form follows actions.giveFeedback (e.g. locked 24 h after the session); submitted feedback still shows */}
+                {!isRescheduleTab && !hasRescheduleRequest && !isUpcomingSession && !isReadOnlySession &&
+                  (isAlreadySubmitted || selectedActions?.giveFeedback?.allowed !== false) && (
                   <div className="space-y-4 px-4 py-0 text-left">
                     {isAlreadySubmitted ? (
                       <div className="space-y-3">
                         <p className="text-base font-semibold">Mentor Feedback</p>
-                        <div className="rounded-xl border p-4 space-y-3 bg-gray-50/50">
+                        <div className="rounded-xl border p-4 space-y-3 bg-gray-50/50 dark:bg-muted/30">
                           <div className="flex items-center gap-2">
-                            <span className="text-sm font-medium text-gray-500">Rating:</span>
+                            <span className="text-sm font-medium text-gray-500 dark:text-muted-foreground">Rating:</span>
                             <div className="flex items-center gap-1">
                               {Array.from({ length: 5 }).map((_, i) => {
                                 const ratingVal = Number(currentFeedbackDraft.rating)
@@ -879,7 +1171,7 @@ export default function SessionsPage() {
                         </Button>
                         {feedbackError && <p className="text-sm text-red-500">{feedbackError}</p>}
                         {feedbackData?.message && (
-                          <p className="text-sm text-green-700">{feedbackData.message}</p>
+                          <p className="text-sm text-green-700 dark:text-green-300">{feedbackData.message}</p>
                         )}
                       </div>
                     )}
@@ -890,6 +1182,60 @@ export default function SessionsPage() {
           </div>
         </div>
       )}
+
+      <Dialog
+        open={cancelDialogOpen}
+        onOpenChange={(open) => {
+          if (isCancelling) return
+          setCancelDialogOpen(open)
+          if (!open) setCancelReason("")
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-left">Cancel session</DialogTitle>
+            <DialogDescription className="text-left">
+              {selectedDisplayName
+                ? `${selectedDisplayName} will be notified and gets the credit back.`
+                : "The student will be notified and gets the credit back."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5 text-left">
+            <label htmlFor="mentor-cancel-reason" className="text-sm font-medium">
+              Reason for cancellation
+            </label>
+            <Textarea
+              id="mentor-cancel-reason"
+              value={cancelReason}
+              onChange={(event) => setCancelReason(event.target.value)}
+              placeholder="Unable to attend due to schedule conflict"
+              className="min-h-[100px]"
+            />
+            <p className="text-xs text-muted-foreground">
+              {minCancelReasonLength !== null ? `Minimum ${minCancelReasonLength} characters. ` : ""}The student will see this.
+            </p>
+            {cancelError && <p className="text-sm text-destructive">{cancelError}</p>}
+          </div>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCancelDialogOpen(false)}
+              disabled={isCancelling}
+            >
+              Keep session
+            </Button>
+            <Button
+              type="button"
+              className="bg-green-700 hover:bg-green-800"
+              onClick={handleCancelSession}
+              disabled={isCancelling || minCancelReasonLength === null || cancelReason.trim().length < minCancelReasonLength}
+            >
+              {isCancelling ? "Cancelling..." : "Confirm cancel"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

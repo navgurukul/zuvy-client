@@ -106,7 +106,13 @@ export const ZuvyRewardModal: React.FC<
       useState<string | null>(null);
 
     useEffect(() => {
-      if (!isOpen || !quizChapterId) return;
+      // The modal stays mounted between chapters: clear the last quiz's score so a
+      // later non-quiz chapter (or a reopened quiz) doesn't show stale results.
+      if (!isOpen || !quizChapterId) {
+        setQuizResult(null);
+        setQuizFetchedFor(null);
+        return;
+      }
       let cancelled = false;
       setQuizResult(null);
 

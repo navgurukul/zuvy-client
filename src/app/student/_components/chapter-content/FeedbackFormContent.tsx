@@ -171,7 +171,8 @@ const FeedbackFormContent: React.FC<FeedbackFormContentProps> = ({
                 </p>
             </div>
 
-            <div className="sticky top-0 z-10 ml-auto -mb-10 w-fit">
+            {/* -mb-10 floats Submit beside Q1 on desktop; on mobile it would cover Q1's input */}
+            <div className={`sticky top-0 z-10 ml-auto w-fit ${isMobile ? 'mb-4' : '-mb-10'}`}>
                 <Button
                     type="submit"
                     disabled={isCompleted}

@@ -169,6 +169,19 @@ export interface UseAssignmentDetailsReturn {
 
 
 // useBookMentorSlot
+/** Refusal codes POST /student/mentor-slots/book sends as `code` (plain 400s have none). */
+export type BookSlotErrorCode = 'SLOT_TOO_SOON' | 'NO_CREDITS' | 'GAP_ACTIVE' | 'SLOT_UNAVAILABLE'
+
+export interface BookSlotError {
+    /** HTTP status (400 / 403), null when the request never got a response */
+    status: number | null
+    /** Backend `code`; SLOT_UNAVAILABLE for a 400 without one (slot full, passed, no meeting licence) */
+    code: BookSlotErrorCode | null
+    /** Fixed text for SLOT_TOO_SOON / NO_CREDITS / GAP_ACTIVE; the backend message for other 400s */
+    message: string
+    data?: Record<string, unknown>
+}
+
 export interface MentorSlotBooking {
     id: number
     slotAvailabilityId: number
@@ -745,8 +758,139 @@ export interface GetMentorsParams {
     limit?: number
     offset?: number
     organizationId?: string | number
+    expertise?: string[]
+    /** true = only mentors with a slot bookable now (filtered and paged on the server) */
+    available?: boolean
 }
 
+// useMentorshipEligibility - GET /student/mentorship/eligibility
+export interface MentorshipCredits {
+    creditsAssigned: number
+    creditsUsed: number
+    creditsLeft: number
+    /** Set only while blockReason is GAP_ACTIVE; null when out of credits */
+    nextEligibleDate: string | null
+    canBook: boolean
+    /** MENTORSHIP_NOT_AVAILABLE takes priority over NO_CREDITS and GAP_ACTIVE */
+    blockReason: 'MENTORSHIP_NOT_AVAILABLE' | 'NO_CREDITS' | 'GAP_ACTIVE' | string | null
+}
+
+export interface MentorshipRules {
+    totalCredits: number
+    gapDays: number
+    noticeHours: number
+    joinOpenMinutes: number
+    /** How many reschedules a mentor can accept per booking (config max_accepted_reschedules) */
+    maxAcceptedReschedules?: number
+    /** New mentor slots start at least this many days ahead */
+    minSlotLeadDays?: number
+    /** Only bookings from this moment use a credit (ISO) */
+    creditsCountedFrom?: string
+    /** Cancel and reschedule reasons need at least this many characters */
+    reasonMinLength?: number
+}
+
+/** Whether the student's enrolment includes mentorship (same check booking makes) */
+export interface MentorshipAccess {
+    allowed: boolean
+    code: 'MENTORSHIP_NOT_AVAILABLE' | string | null
+    message: string | null
+}
+
+export interface MentorshipEligibility {
+    credits: MentorshipCredits
+    rules: MentorshipRules
+    /** Missing on older backends */
+    access?: MentorshipAccess
+    /** Slots starting before this can't be booked (now + noticeHours) */
+    earliestBookableStart: string | null
+    serverTime: string
+}
+
+// useMentorSkills
+export interface MentorSkill {
+    id: string | number
+    name: string
+    /** Sent to GET /student/mentors?expertise=<slug,slug> */
+    slug: string
+    mentorCount: number | null
+}
+
+type RawMentorSkill =
+    | string
+    | {
+          id?: string | number
+          name?: string
+          slug?: string
+          skill?: string
+          title?: string
+          mentorCount?: number
+          mentorsCount?: number
+          count?: number
+          usageCount?: number
+      }
+
+export type MentorSkillsApiResponse =
+    | RawMentorSkill[]
+    | { data?: RawMentorSkill[] | { skills?: RawMentorSkill[] }; skills?: RawMentorSkill[] }
+
+
+// useMentorBookingPreview - GET /student/mentor-slots/:slotId/booking-preview
+export interface BookingPreviewGoodToKnowItem {
+    tone: 'info' | 'warning' | string
+    text: string
+}
+
+export interface BookingPreviewImpact {
+    creditsUsed: number
+    creditsLeftAfter: number
+    nextBookingOpensAt: string | null
+    summary: string
+    detail: string | null
+}
+
+export interface MentorBookingPreview {
+    slot: {
+        id: number
+        slotStartDateTime: string
+        slotEndDateTime: string
+        durationMinutes: number
+    }
+    canBook: boolean
+    blocked: { code: string; message: string; data?: unknown } | null
+    credits: {
+        creditsAssigned: number
+        creditsUsed: number
+        creditsLeft: number
+        nextEligibleDate: string | null
+        canBook: boolean
+        blockReason: string | null
+    } | null
+    impact: BookingPreviewImpact | null
+    goodToKnow: BookingPreviewGoodToKnowItem[]
+    serverTime: string
+}
+
+
+// useCancelBookingPreview - GET /student/mentor-slots/bookings/:bookingId/cancel-preview
+export interface CancelBookingPreview {
+    bookingId: number
+    canCancel: boolean
+    /** Why the booking can't be cancelled: ALREADY_CANCELLED, SESSION_ENDED, RESCHEDULE_PENDING, TOO_LATE_TO_CHANGE */
+    blocked: { code: string; message: string; data?: unknown } | null
+    creditsAfter: {
+        creditsAssigned: number
+        creditsUsed: number
+        creditsLeft: number
+        nextEligibleDate: string | null
+        canBook: boolean
+        blockReason: string | null
+    } | null
+    /** e.g. "Your credit comes back, so you'll have 2 of 3 left, and you can book again straight away." (null when blocked) */
+    message: string | null
+    reasonMinLength: number
+    serverTime: string
+}
 
 // useOpenEndedSubmission
 export interface OpenEndedAnswerDto {

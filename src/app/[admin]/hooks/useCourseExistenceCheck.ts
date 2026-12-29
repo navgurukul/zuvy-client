@@ -25,10 +25,21 @@ export async function fetchCourseById(courseIdKey: string): Promise<boolean> {
         request = api
             .get(`/bootcamp/${courseIdKey}`)
             .then((response) => {
-                getCourseData.setState({
+                const mentorshipEnabled = response.data?.mentorshipEnabled
+                getCourseData.setState((state) => ({
                     courseData: response.data.bootcamp,
                     Permissions: response.data.permissions,
-                })
+                    // The course layout shows the Mentorship tab from this map, so a direct
+                    // link or a page refresh must fill it too (not only the courses list)
+                    ...(typeof mentorshipEnabled === 'boolean'
+                        ? {
+                              mentorshipByCourseId: {
+                                  ...state.mentorshipByCourseId,
+                                  [Number(courseIdKey)]: mentorshipEnabled,
+                              },
+                          }
+                        : {}),
+                }))
                 courseCheckLastFetchedAt.set(courseIdKey, Date.now())
                 return true
             })
