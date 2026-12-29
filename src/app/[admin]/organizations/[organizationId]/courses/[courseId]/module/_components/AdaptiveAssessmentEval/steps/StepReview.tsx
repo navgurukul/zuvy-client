@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2, Lock } from 'lucide-react';
+import { Loader2, Lock, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useGetAssessmentSetsEval } from '@/hooks/adaptiveAssessmentEval/useGetAssessmentSetsEval';
 import { EvalApiError, LevelCode, SetQuestion } from '@/hooks/adaptiveAssessmentEval/types';
 import { WizardCtx } from '../types';
 import { CARD, DiffPill, Notice, TopicPill, errorText, setLabel } from '@/components/adaptiveAssessment/evalUi';
+import { ReplaceQuestionModal } from '../components/ReplaceQuestionModal';
 
 const LEVEL_NOTE: Record<LevelCode, string> = {
   'A+': 'For students performing strongest in this module',
@@ -17,8 +18,17 @@ const LEVEL_NOTE: Record<LevelCode, string> = {
 
 const SHOWN = 4;
 
-function QuestionList({ title, items }: { title: React.ReactNode; items: SetQuestion[] }) {
+interface QuestionListProps {
+  title: React.ReactNode;
+  items: SetQuestion[];
+  questionSetId: number;
+  orgId?: number;
+  onReplaced: () => void;
+}
+
+function QuestionList({ title, items, questionSetId, orgId, onReplaced }: QuestionListProps) {
   const [all, setAll] = useState(false);
+  const [replaceTarget, setReplaceTarget] = useState<SetQuestion | null>(null);
   const shown = all ? items : items.slice(0, SHOWN);
   return (
     <div className="mb-5">
@@ -31,9 +41,18 @@ function QuestionList({ title, items }: { title: React.ReactNode; items: SetQues
               <div className="whitespace-pre-wrap text-sm">{q.question}</div>
               <div className="mt-0.5 text-xs text-muted-foreground">Answer: {q.answer}</div>
             </div>
-            <div className="flex shrink-0 gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5">
               <TopicPill name={q.topicName} />
               <DiffPill d={q.difficulty} />
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1 px-2 text-xs"
+                onClick={() => setReplaceTarget(q)}
+              >
+                <RefreshCw size={11} />
+                Replace
+              </Button>
             </div>
           </li>
         ))}
@@ -42,6 +61,19 @@ function QuestionList({ title, items }: { title: React.ReactNode; items: SetQues
         <button type="button" className="mt-1 text-sm font-semibold text-primary hover:underline" onClick={() => setAll(!all)}>
           {all ? 'Show fewer' : `Show ${items.length - SHOWN} more`}
         </button>
+      )}
+      {replaceTarget && (
+        <ReplaceQuestionModal
+          open
+          question={replaceTarget}
+          questionSetId={questionSetId}
+          orgId={orgId}
+          onClose={() => setReplaceTarget(null)}
+          onReplaced={() => {
+            setReplaceTarget(null);
+            onReplaced();
+          }}
+        />
       )}
     </div>
   );
@@ -58,6 +90,7 @@ interface SetsViewProps {
 /** GET /sets (p6, and "View sets" on p9). */
 export function SetsView({ assessmentId, orgId, handleError, onRebuild }: SetsViewProps) {
   const { data, isLoading, error, refetch } = useGetAssessmentSetsEval(assessmentId, orgId);
+  const handleReplaced = () => refetch();
   const [tab, setTab] = useState(0);
 
   useEffect(() => {
@@ -154,12 +187,18 @@ export function SetsView({ assessmentId, orgId, handleError, onRebuild }: SetsVi
                   </>
                 }
                 items={set.common}
+                questionSetId={set.id}
+                orgId={orgId}
+                onReplaced={handleReplaced}
               />
             )}
             <QuestionList
               key={`u-${set.id}`}
               title={set.levelCode ? `Unique to ${setLabel(set)} · ${set.unique.length}` : `Questions · ${set.unique.length}`}
               items={set.unique}
+              questionSetId={set.id}
+              orgId={orgId}
+              onReplaced={handleReplaced}
             />
           </div>
         )}
