@@ -669,6 +669,8 @@ export interface GetReplacementQuestionsParams {
     difficulty: "easy" | "medium" | "hard";
   questionSetId: number;
   excludeId: number;
+  /** Required for super admin only; other roles use orgId from the JWT */
+  orgId?: number;
 }
 
 export interface ReplaceQuestionRequestBody {

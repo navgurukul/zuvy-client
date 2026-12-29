@@ -106,7 +106,6 @@ export function DateTimeField({
   minDate?: string;
   disabled?: boolean;
 }) {
-  const icon = '[&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:dark:invert';
   return (
     <div className="text-left">
       <label className="mb-1.5 block text-sm font-medium">
@@ -117,7 +116,7 @@ export function DateTimeField({
         <Input
           type="date"
           aria-label={`${label} date`}
-          className={`w-[170px] ${icon}`}
+          className="w-[170px]"
           value={value.date}
           min={minDate}
           disabled={disabled}
@@ -126,7 +125,7 @@ export function DateTimeField({
         <Input
           type="time"
           aria-label={`${label} time`}
-          className={`w-[130px] ${icon}`}
+          className="w-[130px]"
           value={value.time}
           disabled={disabled}
           onChange={(e) => onChange({ ...value, time: e.target.value })}
