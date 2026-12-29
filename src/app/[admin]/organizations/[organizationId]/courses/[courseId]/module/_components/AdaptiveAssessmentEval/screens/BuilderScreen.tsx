@@ -25,7 +25,7 @@ interface BuilderScreenProps {
 
 export function BuilderScreen({ step, assessment: A, onStep, onList, children }: BuilderScreenProps) {
   return (
-    <div className="mx-auto w-full max-w-[1000px] px-6 py-5 text-left">
+    <div className="mx-auto w-full max-w-[1000px] px-6 pt-5 pb-12 text-left">
       <button type="button" onClick={onList} className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
         <ChevronLeft size={14} /> All adaptive assessments in this module
       </button>
