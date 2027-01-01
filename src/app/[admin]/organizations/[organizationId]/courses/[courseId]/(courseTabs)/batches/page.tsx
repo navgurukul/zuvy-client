@@ -227,7 +227,7 @@ const Page = ({ params }: { params: ParamsType }) => {
                             {capEnrollmentValue}
                         </p>
                         {selectedRows.length === 0 && (
-                            <p className="text-sm text-red-500">
+                            <p className="text-sm text-red-600 dark:text-red-400">
                                 Please select at least one student
                             </p>
                         )}
@@ -270,7 +270,7 @@ const Page = ({ params }: { params: ParamsType }) => {
                         </div>
                         {(!singleStudentData.name.trim() ||
                             !singleStudentData.email.trim()) && (
-                            <p className="text-sm text-red-500">
+                            <p className="text-sm text-red-600 dark:text-red-400">
                                 Both name and email are required
                             </p>
                         )}
@@ -874,7 +874,7 @@ const Page = ({ params }: { params: ParamsType }) => {
                                                     <Button
                                                         variant="ghost"
                                                         size="icon"
-                                                        className="h-6 w-6 hover:bg-primary hover:text-white"
+                                                        className="h-6 w-6 hover:bg-primary hover:text-primary-foreground dark:hover:text-white"
                                                         onClick={() =>
                                                             handleEditBatch(
                                                                 batch
@@ -888,7 +888,7 @@ const Page = ({ params }: { params: ParamsType }) => {
                                                     <Button
                                                         variant="ghost"
                                                         size="icon"
-                                                        className="h-6 w-6 text-red-600 hover:bg-red-200 hover:text-red-600 "
+                                                        className="h-6 w-6 text-red-600 hover:bg-red-100 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/50 dark:hover:text-red-300"
                                                         onClick={() =>
                                                             handleDeleteBatch(
                                                                 batch
@@ -962,10 +962,10 @@ const Page = ({ params }: { params: ParamsType }) => {
                         ) : searchQuery ? (
                             <div className="col-span-full flex flex-col items-center justify-center gap-y-3 py-12">
                                 <div className="text-center">
-                                    <p className="text-lg font-medium text-gray-600">
+                                    <p className="text-lg font-medium text-muted-foreground">
                                         {`No batches found for "${searchQuery}"`}
                                     </p>
-                                    <p className="text-sm text-gray-500 mt-2">
+                                    <p className="text-sm text-muted-foreground mt-2">
                                         Try adjusting your search or create a
                                         new batch
                                     </p>
@@ -980,7 +980,7 @@ const Page = ({ params }: { params: ParamsType }) => {
                                     width={100}
                                     height={100}
                                 />
-                                <p className="text-center text-gray-600">
+                                <p className="text-center text-muted-foreground">
                                     Start by creating the first batch for the
                                     course. Learners will get added
                                     automatically based on enrollment cap
