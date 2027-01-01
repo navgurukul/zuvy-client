@@ -397,9 +397,10 @@
     overflow-wrap: break-word !important;
 }
 
-/* Make time input clock icon white in dark mode */
+/* Keep native date and time picker icons visible in dark mode */
+.dark input[type='date']::-webkit-calendar-picker-indicator,
 .dark input[type='time']::-webkit-calendar-picker-indicator {
-    filter: invert(1);
+    filter: brightness(0) invert(1);
     opacity: 0.8;
     cursor: pointer;
 }

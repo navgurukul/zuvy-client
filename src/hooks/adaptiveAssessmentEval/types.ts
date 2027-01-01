@@ -91,7 +91,8 @@ export type EvalErrorCode =
     | "ATTEMPT_ALREADY_SUBMITTED"
     | "ATTEMPT_TIME_UP"
     | "ATTEMPT_NOT_SUBMITTED"
-    | "QUESTION_NOT_IN_SET";
+    | "QUESTION_NOT_IN_SET"
+    | "REPLACE_NOT_SUPPORTED";
 
 /** Every refusal from the server has this shape. Branch on `code`, never on `message`. */
 export interface EvalApiError {
