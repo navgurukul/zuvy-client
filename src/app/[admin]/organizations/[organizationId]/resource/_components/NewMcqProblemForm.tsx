@@ -215,12 +215,141 @@ function FieldError({ msg }: { msg: string | null }) {
 
 // ─── Form fields ──────────────────────────────────────────────────────────────
 
+/** Pick a topic and read its description, or create one. Also the body of the assessment wizard's Manage Topics dialog. */
+export function TopicFields({
+    form,
+    patch,
+    topics,
+    isCreating,
+    onCreate,
+}: {
+    form: Pick<
+        AiFormState,
+        'topic' | 'topicMode' | 'customTopic' | 'customTopicDesc'
+    >
+    patch: (p: Partial<AiFormState>) => void
+    topics: { id: number; name: string; description?: string | null }[]
+    isCreating: boolean
+    onCreate: () => void
+}) {
+    const selectedTopic = topics.find((t) => t.id.toString() === form.topic)
+    const selectExistingTopic = (t: string) => {
+        const topicObj = topics.find((topic) => topic.id.toString() === t)
+        patch({
+            topic: t,
+            topicName: topicObj?.name ?? '',
+            subtopics: [],
+            subtopicError: '',
+        })
+    }
+    return (
+        <div>
+            <Label className="flex">Topic</Label>
+            {form.topicMode === 'existing' ? (
+                <>
+                    <div className="flex gap-2">
+                        <div className="flex-1 min-w-0">
+                            <SearchableSelect
+                                value={form.topic}
+                                onValueChange={selectExistingTopic}
+                                options={
+                                    topics.map((t) => ({
+                                        label: t.name,
+                                        value: t.id.toString(), // unique, not name
+                                        id: t.id,
+                                    }))
+                                }
+                                placeholder="Select a topic..."
+                                searchPlaceholder="Search topics..."
+                            />
+                        </div>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            className="shrink-0"
+                            onClick={() =>
+                                patch({
+                                    topicMode: 'custom',
+                                    subtopics: [],
+                                    subtopicError: '',
+                                })
+                            }
+                        >
+                            + New topic
+                        </Button>
+                    </div>
+                    {selectedTopic?.description && (
+                        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                            {selectedTopic.description}
+                        </p>
+                    )}
+                </>
+            ) : (
+                <Card className="bg-muted/40">
+                    <CardContent className="p-3.5">
+                        <div className="mb-2.5 flex items-center justify-between">
+                            <span className="text-sm font-semibold">
+                                New topic
+                            </span>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                    patch({
+                                        topicMode: 'existing',
+                                        subtopics: [],
+                                        subtopicError: '',
+                                        customTopic: '',
+                                        customTopicDesc: '',
+                                        topicName: '',
+                                    })
+                                }
+                            >
+                                ← Use existing
+                            </Button>
+                        </div>
+                        <Input
+                            className="mb-2 bg-background"
+                            value={form.customTopic}
+                            onChange={(e) =>
+                                patch({ customTopic: e.target.value })
+                            }
+                            placeholder="Topic name, e.g. TypeScript Generics, SQL Joins…"
+                        />
+                        <Textarea
+                            className="min-h-[52px] bg-background"
+                            value={form.customTopicDesc}
+                            onChange={(e) =>
+                                patch({ customTopicDesc: e.target.value })
+                            }
+                            placeholder="Description — what does this topic cover? (helps other SMEs understand scope)"
+                        />
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="flex mt-2"
+                            onClick={onCreate}
+                            disabled={isCreating}
+                        >
+                            {isCreating ? 'Creating...' : 'Create topic'}
+                        </Button>
+                    </CardContent>
+                </Card>
+            )}
+        </div>
+    )
+}
+
 function AiFormFields({
     form,
     patch,
+    onTopicCreated,
 }: {
     form: AiFormState
     patch: (p: Partial<AiFormState>) => void
+    onTopicCreated?: () => void
 }) {
     const pathname = usePathname(); 
     const orgId = +pathname.split('/')[3];
@@ -257,15 +386,6 @@ function AiFormFields({
             },
         })
 
-    const selectExistingTopic = (t: string) => {
-        const topicObj = evalTopics?.find((topic) => topic.id.toString() === t)
-        patch({
-            topic: t,
-            topicName: topicObj?.name ?? '',
-            subtopics: [],
-            subtopicError: '',
-        })
-    }
     const togglePredefined = (s: string) => {
         const sel = form.subtopics.includes(s)
         patch({
@@ -296,108 +416,20 @@ function AiFormFields({
         patch({ subtopics: form.subtopics.filter((x) => x !== s) })
     return (
         <div className="flex flex-col gap-5">
-            <div>
-                <Label className="flex">Topic</Label>
-                {form.topicMode === 'existing' ? (
-                    <>
-                        <div className="flex gap-2">
-                            <div className="flex-1 min-w-0">
-                                <SearchableSelect
-                                    value={form.topic}
-                                    onValueChange={selectExistingTopic}
-                                    options={
-                                        evalTopics?.map((t: any) => ({
-                                            label: t.name,
-                                            value: t.id.toString(), // unique, not name
-                                            id: t.id,
-                                        })) || []
-                                    }
-                                    placeholder="Select a topic..."
-                                    searchPlaceholder="Search topics..."
-                                />
-                            </div>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                className="shrink-0"
-                                onClick={() =>
-                                    patch({
-                                        topicMode: 'custom',
-                                        subtopics: [],
-                                        subtopicError: '',
-                                    })
-                                }
-                            >
-                                + New topic
-                            </Button>
-                        </div>
-                        {selectedTopic?.description && (
-                            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                                {selectedTopic.description}
-                            </p>
-                        )}
-                    </>
-                ) : (
-                    <Card className="bg-muted/40">
-                        <CardContent className="p-3.5">
-                            <div className="mb-2.5 flex items-center justify-between">
-                                <span className="text-sm font-semibold">
-                                    New topic
-                                </span>
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() =>
-                                        patch({
-                                            topicMode: 'existing',
-                                            subtopics: [],
-                                            subtopicError: '',
-                                            customTopic: '',
-                                            customTopicDesc: '',
-                                            topicName: '',
-                                        })
-                                    }
-                                >
-                                    ← Use existing
-                                </Button>
-                            </div>
-                            <Input
-                                className="mb-2 bg-background"
-                                value={form.customTopic}
-                                onChange={(e) =>
-                                    patch({ customTopic: e.target.value })
-                                }
-                                placeholder="Topic name, e.g. TypeScript Generics, SQL Joins…"
-                            />
-                            <Textarea
-                                className="min-h-[52px] bg-background"
-                                value={form.customTopicDesc}
-                                onChange={(e) =>
-                                    patch({ customTopicDesc: e.target.value })
-                                }
-                                placeholder="Description — what does this topic cover? (helps other SMEs understand scope)"
-                            />
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="flex mt-2"
-                                onClick={() =>
-                                    submitTopic({
-                                        name: form.customTopic,
-                                        description: form.customTopicDesc,
-                                        subtopic: {},
-                                    })
-                                }
-                                disabled={isSubmitting}
-                            >
-                                {isSubmitting ? 'Creating...' : 'Create topic'}
-                            </Button>
-                        </CardContent>
-                    </Card>
-                )}
-            </div>
+            <TopicFields
+                form={form}
+                patch={patch}
+                topics={evalTopics}
+                isCreating={isSubmitting}
+                onCreate={async () => {
+                    const created = await submitTopic({
+                        name: form.customTopic,
+                        description: form.customTopicDesc,
+                        subtopic: {},
+                    })
+                    if (created) onTopicCreated?.()
+                }}
+            />
 
             {/* Subtopics */}
             <div>
@@ -655,8 +687,10 @@ function AiFormFields({
 
 export default function AiQuestionFormPage({
     onClose,
+    onTopicCreated,
 }: {
     onClose?: () => void
+    onTopicCreated?: () => void
 }) {
     const pathname = usePathname(); 
     const orgId = +pathname.split('/')[3];
@@ -734,7 +768,7 @@ export default function AiQuestionFormPage({
                 queue — an SME must approve them before they appear in
                 assessment pools.
             </span>
-            <AiFormFields form={form} patch={patch} />
+            <AiFormFields form={form} patch={patch} onTopicCreated={onTopicCreated} />
 
             <div className="mt-6 flex w-full border-t pt-4">
                 <Button

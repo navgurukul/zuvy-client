@@ -123,7 +123,7 @@ const Mcqs = (props: Props) => {
         return normalized === 'all' ? undefined : normalized
     }, [zuvyEvalDifficulty])
 
-    const { data: topics, isLoading: topicsLoading } = useTopics(orgID) 
+    const { data: topics, isLoading: topicsLoading, refetch: refetchTopics } = useTopics(orgID) 
     const [zuvyEvalTopicName, setZuvyEvalTopicName] = useState('all')
     const normalizedZuvyEvalTopicName = useMemo(() => {
         const normalized = zuvyEvalTopicName?.trim() || ''
@@ -535,6 +535,11 @@ const Mcqs = (props: Props) => {
         }
     }, [lastQuestionsReadyEvent, fetchCodingQuestions, offset])
 
+    // A generation can add a topic that was typed in the form but never saved with "Create topic".
+    useEffect(() => {
+        if (lastQuestionsReadyEvent) refetchTopics()
+    }, [lastQuestionsReadyEvent, refetchTopics])
+
     // Effect to fetch data when filters change
     useEffect(() => {
         if (options.length > 0) {
@@ -627,6 +632,7 @@ const Mcqs = (props: Props) => {
                     <div className="flex items-start justify-center w-full">
                         <NewMcqProblemForm
                             onClose={() => setIsCreateMcqDialogOpen(false)}
+                            onTopicCreated={refetchTopics}
                         // onSaveQuestions={(questions) => {
                         //     // Handle the generated questions
                         //     console.log('Received generated questions:', questions)
