@@ -39,12 +39,14 @@ export function useMentorSessionDetails() {
   const latestRequestRef = useRef(0)
 
   /** Resolves to the session's details, or null when it couldn't be loaded */
-  const fetchDetails = useCallback(async (bookingId: number): Promise<MentorSessionDetails | null> => {
+  const fetchDetails = useCallback(async (bookingId: number, mentorId?: string | number): Promise<MentorSessionDetails | null> => {
     const requestId = ++latestRequestRef.current
     setLoadingBookingId(bookingId)
     setError(null)
     try {
-      const response = await api.get<MentorSessionDetailsResponse>(`/course-admin/mentor-sessions/${bookingId}`)
+      const response = await api.get<MentorSessionDetailsResponse>(`/course-admin/mentor-sessions/${bookingId}`, {
+        params: mentorId ? { mentorId } : undefined,
+      })
       const data = response.data?.data ?? null
       if (requestId === latestRequestRef.current) setDetails(data)
       return data

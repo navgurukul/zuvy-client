@@ -86,6 +86,8 @@ export default function MentorshipPage() {
   const currentRole = pathname.split('/')[1]?.toLowerCase()
   const isAdminRoute = currentRole === 'admin'
   const isOpsRoute = currentRole === 'ops' || user?.rolesList?.[0]?.toLowerCase() === 'ops'
+  const isInstructorRoute = currentRole === 'instructor' || user?.rolesList?.[0]?.toLowerCase() === 'instructor'
+  const instructorMentorId = isInstructorRoute && Number(user?.id) > 0 ? Number(user?.id) : undefined
   // Ops see a course's mentorship (when View Mentorship is on) but can't act on it: joining
   // and cancelling are Admin / Super Admin only on the server, so no Join or Cancel buttons
   const canManageSessions = !isOpsRoute
@@ -106,7 +108,7 @@ export default function MentorshipPage() {
   const [bookingsSearch, setBookingsSearch] = useState(() => searchParams.get('search') ?? '')
   const dateRange = useMemo(() => getDateRange(dateFilter), [dateFilter])
   // Counts follow the selected date range, like the table
-  const { metrics, loading: metricsLoading, error: metricsError, refetchMetrics } = useOrganizationMentorSessionMetrics(organizationId, courseId, true, dateRange.from || undefined)
+  const { metrics, loading: metricsLoading, error: metricsError, refetchMetrics } = useOrganizationMentorSessionMetrics(organizationId, courseId, true, dateRange.from || undefined, instructorMentorId)
   const { sessions: apiSessions, total: sessionsTotal, loading: sessionsLoading, error: sessionsError, refetchSessions } = useOrganizationMentorSessions(
     organizationId,
     pageLimit,
@@ -115,7 +117,7 @@ export default function MentorshipPage() {
       bootcampId: courseId,
       batchId: selectedBatchId || undefined,
       hasRecording: recordingsOnly || undefined,
-      mentorId: selectedMentorId || undefined,
+      mentorId: instructorMentorId ?? (selectedMentorId || undefined),
       lifecycleState: LIFECYCLE_STATE_BY_STATUS[statusFilter],
       search: bookingsSearch || undefined,
       from: dateRange.from || undefined,
@@ -136,20 +138,20 @@ export default function MentorshipPage() {
   /** Bookings table: the row has everything, so open now; the full timeline fills in when it loads */
   const openBookingDetails = useCallback((booking: MentorshipBooking) => {
     setSessionToView(booking)
-    void fetchDetails(booking.id)
-  }, [fetchDetails])
+    void fetchDetails(booking.id, instructorMentorId)
+  }, [fetchDetails, instructorMentorId])
 
   /** Live now card: a live session has no credits/recording/feedback, so load the full session first */
   const openLiveSessionDetails = useCallback(async (bookingId: number) => {
     setLiveOpening({ bookingId, action: 'details' })
-    const details = await fetchDetails(bookingId)
+    const details = await fetchDetails(bookingId, instructorMentorId)
     setLiveOpening(null)
     if (details) {
       setSessionToView(toMentorshipBooking(details))
     } else {
       toast.error({ title: "Couldn't open session details", description: 'Please try again in a moment.' })
     }
-  }, [fetchDetails])
+  }, [fetchDetails, instructorMentorId])
 
   /** Every Cancel opens the same window, which shows the course, batch and credits */
   const cancelDetailsFor = (booking: MentorshipBooking): CancelSessionDetails => ({
@@ -167,7 +169,7 @@ export default function MentorshipPage() {
   /** Live now Cancel: a card has no credits or batch, so load the session first (falls back to the card) */
   const openLiveCancel = useCallback(async (session: CourseLiveMentorSession) => {
     setLiveOpening({ bookingId: session.bookingId, action: 'cancel' })
-    const details = await fetchDetails(session.bookingId)
+    const details = await fetchDetails(session.bookingId, instructorMentorId)
     setLiveOpening(null)
     setSessionToCancel({
       bookingId: session.bookingId,
@@ -180,7 +182,7 @@ export default function MentorshipPage() {
       creditsLeft: details?.creditsLeft,
       creditsAssigned: details?.creditsAssigned,
     })
-  }, [fetchDetails])
+  }, [fetchDetails, instructorMentorId])
 
   // ?session=<bookingId> (the org page's Live now "Details" link) opens that session's panel
   const sessionParam = searchParams.get('session')
@@ -219,7 +221,7 @@ export default function MentorshipPage() {
   const hasNextPage = sessionsTotal !== null ? offset + pageLimit < sessionsTotal : apiSessions.length === pageLimit
 
   // Live Now — real API (orgId required, bootcampId scopes to this course)
-  const { sessions: liveSessions, total: liveTotal, needsAttentionCount, loading: liveLoadingFinal, stale: liveStaleFinal, refetch: refetchLive } = useCourseLiveMentorSessions(organizationId, courseId)
+  const { sessions: liveSessions, total: liveTotal, needsAttentionCount, loading: liveLoadingFinal, stale: liveStaleFinal, refetch: refetchLive } = useCourseLiveMentorSessions(organizationId, courseId, instructorMentorId)
 
   // Admins join through a registered Zoom link (no registration form / waiting room)
   const { joinSession, joiningBookingId } = useAdminJoinMentorSession(courseId)
@@ -229,7 +231,8 @@ export default function MentorshipPage() {
     params.set('dateFilter', dateFilter)
     if (statusFilter !== 'All') params.set('status', statusFilter)
     if (selectedBatchId) params.set('batchId', selectedBatchId)
-    if (selectedMentorId) params.set('mentorId', selectedMentorId)
+    if (instructorMentorId) params.set('mentorId', String(instructorMentorId))
+    else if (selectedMentorId) params.set('mentorId', selectedMentorId)
     if (recordingsOnly) params.set('hasRecording', 'true')
     if (bookingsSearch) params.set('search', bookingsSearch)
     if (dateRange.from) params.set('from', dateRange.from)
@@ -246,9 +249,9 @@ export default function MentorshipPage() {
   }, [cancelSession, courseId, refetchSessions, refetchLive, refetchMetrics])
 
   // Full-page skeleton only on the first load; later refetches (date range, cancel) keep the page up
-  if ((isAdminRoute || isOpsRoute) && !metrics && (metricsLoading || !metricsError)) return <MentorshipPageSkeleton />
+  if ((isAdminRoute || isOpsRoute || isInstructorRoute) && !metrics && (metricsLoading || !metricsError)) return <MentorshipPageSkeleton />
 
-  if (isOpsRoute && metrics && metrics.viewMentorship !== true) {
+  if ((isOpsRoute || isInstructorRoute) && metrics && metrics.viewMentorship !== true) {
     const settingsHref = `/${pathname.split('/')[1]}/organizations/${organizationId}/courses/${courseId}/settings`
     return (
       <div className="px-6 py-3">
@@ -261,16 +264,13 @@ export default function MentorshipPage() {
               </div>
               <h2 className="font-heading text-xl font-semibold text-foreground">Mentorship isn&apos;t turned on for this course</h2>
               <p className="mt-3 max-w-md text-sm leading-6 text-muted-foreground">
-                Turn it on in Settings so students can book mentors. Bookings, live sessions and recordings will then appear here.
+                Please ask your organization admin to enable View Mentorship in Settings to access this tab. Bookings, live sessions and recordings will then appear here.
               </p>
-              {Permissions?.viewSetting && (
+              {/* {Permissions?.viewSetting && (
                 <Button asChild className="mt-6">
                   <Link href={settingsHref}><Settings className="mr-2 h-4 w-4" />Go to Settings</Link>
                 </Button>
-              )}
-              <p className="mt-5 max-w-md text-xs leading-5 text-muted-foreground">
-                Shown when someone opens /mentorship directly. The button appears only with the View Settings permission.
-              </p>
+              )} */}
             </CardContent>
           </Card>
         </div>
@@ -278,7 +278,7 @@ export default function MentorshipPage() {
     )
   }
 
-  if ((isAdminRoute || isOpsRoute) && metricsError && !metrics) {
+  if ((isAdminRoute || isOpsRoute || isInstructorRoute) && metricsError && !metrics) {
     return (
       <div className="space-y-3 px-6 py-6 text-left">
         <p role="alert" className="text-sm text-red-600">{metricsError}</p>
@@ -353,6 +353,7 @@ export default function MentorshipPage() {
         onSelectedBatchChange={setSelectedBatchId}
         selectedMentorId={selectedMentorId}
         onSelectedMentorChange={setSelectedMentorId}
+        mentorIdScope={instructorMentorId}
         recordingsOnly={recordingsOnly}
         onRecordingsOnlyChange={setRecordingsOnly}
         onView={openBookingDetails}

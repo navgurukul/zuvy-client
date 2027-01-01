@@ -46,6 +46,7 @@ type Props = {
   onSelectedBatchChange: (id: string) => void
   selectedMentorId: string
   onSelectedMentorChange: (id: string) => void
+  mentorIdScope?: string | number
   recordingsOnly: boolean
   onRecordingsOnlyChange: (value: boolean) => void
   onView: (booking: MentorshipBooking) => void
@@ -59,11 +60,13 @@ export function MentorshipBookingsTable({
   bookings, total, pageLimit, onPageChange, courseName, organizationId, courseId, search, onSearchChange, metrics, mentors, batches,
   statusFilter, onStatusFilterChange, onResetPage, selectedBatchId, onSelectedBatchChange,
   selectedMentorId, onSelectedMentorChange, recordingsOnly, onRecordingsOnlyChange,
+  mentorIdScope,
   dateFilter, onDateFilterChange, from,
   onView, onCancel, loading = false, error,
 }: Props) {
   const [searchDraft, setSearchDraft] = useState(search)
   useEffect(() => setSearchDraft(search), [search])
+  const effectiveMentorId = mentorIdScope ?? (selectedMentorId || undefined)
 
   // Suggestions use the same course scope and filters as the table
   const fetchSuggestionsApi = useCallback(async (query: string): Promise<Suggestion[]> => {
@@ -76,7 +79,7 @@ export function MentorshipBookingsTable({
           bootcampId: courseId,
           ...(selectedBatchId ? { batchId: selectedBatchId } : {}),
           ...(recordingsOnly ? { hasRecording: true } : {}),
-          ...(selectedMentorId ? { mentorId: selectedMentorId } : {}),
+          ...(effectiveMentorId ? { mentorId: effectiveMentorId } : {}),
           ...(lifecycleState ? { lifecycleState } : {}),
           ...(from ? { from } : {}),
           search: query,
@@ -92,7 +95,7 @@ export function MentorshipBookingsTable({
       studentEmail: session.student.email,
       searchValue: query,
     }))
-  }, [courseId, from, organizationId, recordingsOnly, selectedBatchId, selectedMentorId, statusFilter])
+  }, [courseId, effectiveMentorId, from, organizationId, recordingsOnly, selectedBatchId, statusFilter])
 
   const fetchSearchResultsApi = useCallback(async (query: string) => {
     onResetPage()
@@ -159,7 +162,7 @@ export function MentorshipBookingsTable({
             onSearchChange={setSearchDraft}
           />
         </div>
-        <div className="flex h-10 items-center gap-2 rounded-md border border-[#ebe6e0] bg-[#fbfaf8] pl-3 text-sm dark:border-border dark:bg-background">
+        <div className="flex h-10 mt-2 items-center gap-2 rounded-md border border-[#ebe6e0] bg-[#fbfaf8] pl-3 text-sm dark:border-border dark:bg-background">
           <CalendarDays className="h-4 w-4 shrink-0 text-[#506259] dark:text-muted-foreground" />
           <Select value={dateFilter} onValueChange={(value) => { onResetPage(); onDateFilterChange(value) }}>
             <SelectTrigger aria-label="Date range" className="h-9 min-w-0 flex-1 border-0 bg-transparent pl-0 pr-3 text-sm font-normal text-[#212c26] shadow-none focus:ring-0 dark:text-foreground [&>span]:text-sm">
@@ -172,17 +175,17 @@ export function MentorshipBookingsTable({
             </SelectContent>
           </Select>
         </div>
-        <Select value={selectedMentorId || 'all'} onValueChange={(value) => { onResetPage(); onSelectedMentorChange(value === 'all' ? '' : value) }}>
-          <SelectTrigger aria-label="Filter mentor" className="h-10 border-[#ebe6e0] bg-[#fbfaf8] text-sm font-normal text-[#212c26] dark:border-border dark:bg-background dark:text-foreground [&>span]:truncate [&>span]:text-sm">
+        {!mentorIdScope && <Select value={selectedMentorId || 'all'} onValueChange={(value) => { onResetPage(); onSelectedMentorChange(value === 'all' ? '' : value) }}>
+          <SelectTrigger aria-label="Filter mentor" className="h-10 mt-2 border-[#ebe6e0] bg-[#fbfaf8] text-sm font-normal text-[#212c26] dark:border-border dark:bg-background dark:text-foreground [&>span]:truncate [&>span]:text-sm">
             <SelectValue />
           </SelectTrigger>
           <SelectContent className="[&_span]:text-sm">
             <SelectItem value="all">All mentors</SelectItem>
             {mentors.map((mentor) => <SelectItem key={mentor.id} value={String(mentor.id)}>{mentor.name}</SelectItem>)}
           </SelectContent>
-        </Select>
+        </Select>}
         <Select value={selectedBatchId || 'all'} onValueChange={(value) => { onResetPage(); onSelectedBatchChange(value === 'all' ? '' : value) }}>
-          <SelectTrigger aria-label="Filter batch" className="h-10 border-[#ebe6e0] bg-[#fbfaf8] text-sm font-normal text-[#212c26] dark:border-border dark:bg-background dark:text-foreground [&>span]:truncate [&>span]:text-sm">
+          <SelectTrigger aria-label="Filter batch" className="h-10 mt-2 border-[#ebe6e0] bg-[#fbfaf8] text-sm font-normal text-[#212c26] dark:border-border dark:bg-background dark:text-foreground [&>span]:truncate [&>span]:text-sm">
             <SelectValue />
           </SelectTrigger>
           <SelectContent className="[&_span]:text-sm">
@@ -190,7 +193,7 @@ export function MentorshipBookingsTable({
             {batches.map((batch) => <SelectItem key={batch.id} value={String(batch.id)}>{batch.name}</SelectItem>)}
           </SelectContent>
         </Select>
-        <label htmlFor="recordings" className="flex h-10 items-center gap-2 rounded-md border border-[#ebe6e0] bg-[#fbfaf8] px-3 text-sm text-[#212c26] dark:border-border dark:bg-background dark:text-foreground"><Checkbox id="recordings" checked={recordingsOnly} onCheckedChange={(value) => { onResetPage(); onRecordingsOnlyChange(value === true) }} /><span className="cursor-pointer whitespace-nowrap text-sm">Has recording</span></label>
+        <label htmlFor="recordings" className="flex h-10 mt-2 items-center gap-2 rounded-md border border-[#ebe6e0] bg-[#fbfaf8] px-3 text-sm text-[#212c26] dark:border-border dark:bg-background dark:text-foreground"><Checkbox id="recordings" checked={recordingsOnly} onCheckedChange={(value) => { onResetPage(); onRecordingsOnlyChange(value === true) }} /><span className="cursor-pointer whitespace-nowrap text-sm">Has recording</span></label>
       </div>
 
       <div className="mt-3 overflow-x-auto">

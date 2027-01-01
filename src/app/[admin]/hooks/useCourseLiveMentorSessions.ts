@@ -17,7 +17,8 @@ type CourseLiveSessionsResponse = {
 
 export function useCourseLiveMentorSessions(
     orgId?: string | number,
-    courseId?: string | number
+    courseId?: string | number,
+    mentorId?: string | number,
 ) {
     const [sessions, setSessions] = useState<CourseLiveMentorSession[]>([])
     const [total, setTotal] = useState(0)
@@ -38,7 +39,7 @@ export function useCourseLiveMentorSessions(
 
         api.get<CourseLiveSessionsResponse>(
             `/admin/mentor-sessions/courses/${courseId}/live`,
-            { params: { orgId } }
+            { params: { orgId, ...(mentorId ? { mentorId } : {}) } }
         )
             .then(({ data }) => {
                 if (cancelled) return
@@ -57,7 +58,7 @@ export function useCourseLiveMentorSessions(
         return () => {
             cancelled = true
         }
-    }, [orgId, courseId, refreshKey])
+    }, [orgId, courseId, mentorId, refreshKey])
 
     return { sessions, total, needsAttentionCount, loading, stale, refetch }
 }
