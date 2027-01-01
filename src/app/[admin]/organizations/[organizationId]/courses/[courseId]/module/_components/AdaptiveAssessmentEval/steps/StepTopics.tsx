@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePathname } from 'next/navigation';
 import { AlertCircle, AlertTriangle, Check, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/use-toast';
@@ -16,6 +15,7 @@ import {
   TopicWithDifficultyEval,
 } from '@/hooks/adaptiveAssessmentEval/types';
 import { WizardCtx } from '../types';
+import { ManageTopicsDialog } from '../components/ManageTopicsDialog';
 import { QuestionDistribution } from '../components/QuestionDistribution';
 import { CARD, DIFF_LABEL, Notice, errorText } from '@/components/adaptiveAssessment/evalUi';
 
@@ -31,9 +31,7 @@ function topicErrorText(e: EvalApiError): string {
 export function StepTopics({ ctx }: { ctx: WizardCtx }) {
   const { assessment: A, orgId } = ctx;
   const isBaseline = A.isBaseline;
-  const pathname = usePathname();
-  const [, role, , orgSeg] = pathname.split('/');
-  const questionBankUrl = `/${role}/organizations/${orgSeg}/resource/mcq`;
+  const [managingTopics, setManagingTopics] = useState(false);
 
   // ---- Topic chips (GET /topic/with-difficulty-levels) ----
   const topicsQ = useGetTopicsWithDifficultyEval({ orgId });
@@ -230,10 +228,11 @@ export function StepTopics({ ctx }: { ctx: WizardCtx }) {
       <div className={CARD}>
         <div className="mb-1 flex items-start justify-between gap-4">
           <h4 className="m-0 text-base font-bold">Select topics</h4>
-          <a href={questionBankUrl} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-primary hover:underline">
+          <button type="button" onClick={() => setManagingTopics(true)} className="text-sm font-semibold text-primary hover:underline">
             Manage topics
-          </a>
+          </button>
         </div>
+        {managingTopics && <ManageTopicsDialog orgId={orgId} onClose={() => setManagingTopics(false)} onCreated={topicsQ.refetch} />}
         <p className="m-0 mb-4 text-[13px] text-muted-foreground">
           Same topic list as Question Bank. Counts include only your organization&apos;s questions.
         </p>
@@ -261,10 +260,10 @@ export function StepTopics({ ctx }: { ctx: WizardCtx }) {
             ) : topicsQ.error ? null : (
               <span>
                 No topics yet.{' '}
-                <a href={questionBankUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary hover:underline">
-                  Create topics in the Question Bank
-                </a>
-                , then come back.
+                <button type="button" onClick={() => setManagingTopics(true)} className="font-semibold text-primary hover:underline">
+                  Create a topic
+                </button>{' '}
+                to get started.
               </span>
             )}
           </div>
