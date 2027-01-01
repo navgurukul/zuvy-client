@@ -345,9 +345,11 @@ export function TopicFields({
 function AiFormFields({
     form,
     patch,
+    onTopicCreated,
 }: {
     form: AiFormState
     patch: (p: Partial<AiFormState>) => void
+    onTopicCreated?: () => void
 }) {
     const pathname = usePathname(); 
     const orgId = +pathname.split('/')[3];
@@ -419,13 +421,14 @@ function AiFormFields({
                 patch={patch}
                 topics={evalTopics}
                 isCreating={isSubmitting}
-                onCreate={() =>
-                    submitTopic({
+                onCreate={async () => {
+                    const created = await submitTopic({
                         name: form.customTopic,
                         description: form.customTopicDesc,
                         subtopic: {},
                     })
-                }
+                    if (created) onTopicCreated?.()
+                }}
             />
 
             {/* Subtopics */}
@@ -684,8 +687,10 @@ function AiFormFields({
 
 export default function AiQuestionFormPage({
     onClose,
+    onTopicCreated,
 }: {
     onClose?: () => void
+    onTopicCreated?: () => void
 }) {
     const pathname = usePathname(); 
     const orgId = +pathname.split('/')[3];
@@ -763,7 +768,7 @@ export default function AiQuestionFormPage({
                 queue — an SME must approve them before they appear in
                 assessment pools.
             </span>
-            <AiFormFields form={form} patch={patch} />
+            <AiFormFields form={form} patch={patch} onTopicCreated={onTopicCreated} />
 
             <div className="mt-6 flex w-full border-t pt-4">
                 <Button
